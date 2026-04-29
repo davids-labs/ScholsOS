@@ -4111,13 +4111,18 @@ var NEVER = INVALID;
 
 // src/shared/types/index.ts
 var entityTables = [
+  "subjects",
   "papers",
+  "topics",
   "source_documents",
   "questions",
   "topic_nodes",
+  "drills",
   "techniques",
   "labels",
   "attempts",
+  "attempt_attachments",
+  "error_tallies",
   "marking_records",
   "errors",
   "sessions",
@@ -4128,8 +4133,10 @@ var entityTables = [
   "derivations",
   "derivation_attempts",
   "founding_documents",
+  "materials",
   "resource_attachments",
   "material_links",
+  "plan_blocks",
   "activity_events",
   "cycles",
   "projects",
@@ -4154,7 +4161,10 @@ var monthKey = () => now().slice(0, 7);
 var literalTextColumns = /* @__PURE__ */ new Set([
   "raw_text",
   "clean_text",
+  "clean_latex",
   "prompt_text",
+  "prompt_latex",
+  "answer_latex",
   "prompt",
   "answer",
   "schols_twist",
@@ -4201,16 +4211,15 @@ function writeJson(file, data) {
 }
 function naturalKey(table, record) {
   if (table === "questions") {
-    return [
-      record.year ?? "",
-      record.paper_number ?? "",
-      record.question_number ?? "",
-      record.subquestion ?? ""
-    ].join("|");
+    return record.id ?? [record.paper_id ?? "", record.year ?? "", record.paper_number ?? "", record.question_number ?? "", record.subquestion ?? ""].join("|");
   }
-  if (table === "papers") return [record.paper_number ?? "", record.year ?? "", record.name ?? ""].join("|");
-  if (table === "topic_nodes") return [record.paper_number ?? "", record.topic_name ?? ""].join("|");
-  if (table === "drill_items") return [record.topic_node_id ?? "", record.prompt ?? ""].join("|");
+  if (table === "papers") return record.id ?? [record.paper_number ?? "", record.subject_id ?? "", record.source_type ?? "", record.year ?? "", record.paper_name ?? record.name ?? ""].join("|");
+  if (table === "topics") return record.id ?? [record.paper_number ?? "", record.subject_id ?? "", record.topic_name ?? ""].join("|");
+  if (table === "topic_nodes") return record.id ?? [record.paper_number ?? "", record.topic_name ?? ""].join("|");
+  if (table === "drills") return record.id ?? [record.parent_question_id ?? "", record.topic_id ?? "", record.prompt_latex ?? ""].join("|");
+  if (table === "drill_items") return record.id ?? [record.topic_node_id ?? "", record.prompt ?? ""].join("|");
+  if (table === "materials") return record.id ?? [record.file_path ?? "", record.url ?? "", record.title ?? ""].join("|");
+  if (table === "subjects") return record.id ?? [record.paper_number ?? "", record.name ?? ""].join("|");
   if (table === "source_documents") return [record.title ?? "", record.year ?? "", record.paper_number ?? ""].join("|");
   return record.id;
 }
@@ -4250,10 +4259,62 @@ function normalizeRecord(table, data, existing) {
     archived_at: data.archived_at ?? existing?.archived_at ?? null
   };
   normalizeTagFields(record);
+  if (table === "subjects") {
+    record.name = record.name ?? record.subject_name ?? record.id;
+    record.title = record.title ?? record.name;
+  }
+  if (table === "papers") {
+    record.paper_name = record.paper_name ?? record.name ?? record.title ?? `Paper ${record.paper_number ?? "?"}`;
+    record.name = record.name ?? record.paper_name;
+    record.subject_id = record.subject_id ?? `PAPER_${record.paper_number ?? "GEN"}`;
+    record.subject_name = record.subject_name ?? record.subject_id;
+    record.source_type = record.source_type ?? "exam";
+    record.title = record.title ?? record.paper_name;
+  }
+  if (table === "topics") {
+    record.topic_name = record.topic_name ?? record.title ?? "Untitled topic";
+    record.topic_family = record.topic_family ?? record.domain_tag ?? null;
+    record.roi = Number(record.roi ?? record.roi_score ?? 5);
+    record.rote_score = Number(record.rote_score ?? record.rote_mark ?? 50);
+    record.title = record.title ?? record.topic_name;
+  }
   if (table === "questions") {
+    record.paper_id = record.paper_id ?? record.paperId ?? null;
+    record.subject_id = record.subject_id ?? record.subjectId ?? guessSubjectId(record.paper_number);
+    record.source_type = record.source_type ?? "exam";
+    record.topic_id = record.topic_id ?? record.primary_topic_id ?? null;
+    record.clean_latex = record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? "";
+    record.marks = Number(record.marks ?? record.marks_available ?? 0) || void 0;
+    record.tags = record.tags ?? record.topic_tags ?? [];
     record.status = record.status ?? (record.topic_tags?.length || record.primary_topic_id ? "Ready" : "Triage");
     record.priority = record.priority ?? "P2";
     record.title = record.title ?? `${record.year ?? "Unknown"} P${record.paper_number ?? "?"} Q${record.question_number ?? "?"}${record.subquestion ?? ""}`;
+  }
+  if (table === "drills") {
+    record.prompt_latex = record.prompt_latex ?? record.prompt ?? "";
+    record.answer_latex = record.answer_latex ?? record.answer ?? "";
+    record.tags = record.tags ?? [];
+    record.title = record.title ?? String(record.prompt_latex).slice(0, 90);
+  }
+  if (table === "materials") {
+    record.title = record.title ?? record.original_filename ?? import_path.default.basename(String(record.file_path ?? "Material"));
+    record.material_type = record.material_type ?? materialTypeFromPath(record.file_path ?? record.stored_path ?? record.url);
+    record.file_path = record.file_path ?? record.stored_path ?? null;
+    record.tags = record.tags ?? [];
+  }
+  if (table === "attempt_attachments") {
+    record.file_type = record.file_type ?? "image";
+    record.title = record.title ?? "Attempt attachment";
+  }
+  if (table === "error_tallies") {
+    record.error_type = record.error_type ?? "concept";
+    record.comment = record.comment ?? record.root_cause ?? "";
+    record.count = Number(record.count ?? 1);
+    record.title = record.title ?? `${record.error_type}: ${record.comment}`.slice(0, 120);
+  }
+  if (table === "plan_blocks") {
+    record.status = record.status ?? "planned";
+    record.title = record.title ?? "Study block";
   }
   if (table === "topic_nodes") {
     record.status = record.status ?? "Active";
@@ -4306,6 +4367,20 @@ function normalizeTagFields(record) {
     }
   }
 }
+function guessSubjectId(paperNumber) {
+  if (paperNumber === void 0 || paperNumber === null || paperNumber === "") return "GENERAL";
+  return `PAPER_${paperNumber}`;
+}
+function materialTypeFromPath(value) {
+  const ext = import_path.default.extname(String(value ?? "")).toLowerCase();
+  if (ext === ".pdf") return "pdf";
+  if ([".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(ext)) return "image";
+  if (ext === ".md") return "markdown";
+  if (ext === ".txt") return "text";
+  if (ext === ".tex") return "latex";
+  if (String(value ?? "").startsWith("http")) return "url";
+  return "other";
+}
 function computeEpi(record) {
   const roi = Number(record.roi_score ?? 50);
   const rote = Number(record.rote_mark ?? record.roteability_score ?? 50);
@@ -4324,13 +4399,18 @@ function singular(table) {
 }
 function prefixFor(table) {
   const map = {
+    subjects: "SUBJ",
     papers: "PAPER",
+    topics: "TOPIC",
     source_documents: "SRC",
     questions: "Q",
     topic_nodes: "TOP",
+    drills: "DRILL",
     techniques: "TECH",
     labels: "LBL",
     attempts: "ATT",
+    attempt_attachments: "AATT",
+    error_tallies: "ETAL",
     marking_records: "MARK",
     errors: "ERR",
     sessions: "SES",
@@ -4341,8 +4421,10 @@ function prefixFor(table) {
     derivations: "DER",
     derivation_attempts: "DATT",
     founding_documents: "FDOC",
+    materials: "MAT",
     resource_attachments: "ATTACH",
     material_links: "MLINK",
+    plan_blocks: "PLAN",
     activity_events: "ACT",
     cycles: "CYC",
     projects: "PROJ",
@@ -4463,6 +4545,10 @@ function ensureWorkspace(workspacePath) {
   setupSqlite(workspacePath);
   loadState(workspacePath);
   if (state.labels.length === 0) seedLabels();
+  if (!workspaceConfig?.paper_first_migrated_at) {
+    createSnapshot("pre-paper-first-refactor");
+    updateWorkspaceConfig({ paper_first_migrated_at: now() });
+  }
   appendActivity("workspace", workspaceConfig?.id ?? "workspace", "workspace.opened", { path: workspacePath });
 }
 function seedLabels() {
@@ -4650,19 +4736,25 @@ function parseCsv(csvText) {
 }
 function tableForImport(entity) {
   if (entity === "materials_manifest") return "resource_attachments";
+  if (entity === "drill_items") return "drill_items";
+  if (entity === "topic_nodes") return "topic_nodes";
   return entity;
 }
 function requiredColumns(entity) {
   const map = {
-    papers: ["name", "paper_number"],
+    papers: ["paper_name", "paper_number", "subject_id"],
+    topics: ["topic_name"],
     source_documents: ["title", "doc_type"],
-    questions: ["year", "paper_number", "question_number"],
+    questions: ["paper_id", "paper_number", "question_number", "clean_latex"],
     topic_nodes: ["topic_name", "topic_type"],
     techniques: ["name"],
+    drills: ["prompt_latex", "drill_type"],
     drill_items: ["prompt", "answer", "drill_type"],
     derivations: ["name"],
     attempts: ["question_id", "mode"],
     errors: ["question_id", "error_type", "root_cause"],
+    error_tallies: ["question_id", "error_type", "comment"],
+    materials: ["title", "material_type"],
     materials_manifest: ["original_filename", "stored_path"]
   };
   return map[entity];
@@ -4727,7 +4819,7 @@ function importCsv(entity, csvText, conflict = "skip") {
 }
 function createSnapshot(reason = "manual") {
   const stamp = now().replace(/[:.]/g, "-");
-  const dir = reason.startsWith("pre-import") ? import_path.default.join(currentWorkspacePath, "backups", "pre-import") : reason.startsWith("pre-restore") ? import_path.default.join(currentWorkspacePath, "backups", "pre-restore") : reason.startsWith("pre-sync") ? import_path.default.join(currentWorkspacePath, "backups", "pre-sync") : reason.startsWith("manual") ? import_path.default.join(currentWorkspacePath, "backups", "manual") : import_path.default.join(currentWorkspacePath, "backups", "daily");
+  const dir = reason.startsWith("pre-import") ? import_path.default.join(currentWorkspacePath, "backups", "pre-import") : reason.startsWith("pre-restore") ? import_path.default.join(currentWorkspacePath, "backups", "pre-restore") : reason.startsWith("pre-paper-first") ? import_path.default.join(currentWorkspacePath, "backups") : reason.startsWith("pre-sync") ? import_path.default.join(currentWorkspacePath, "backups", "pre-sync") : reason.startsWith("manual") ? import_path.default.join(currentWorkspacePath, "backups", "manual") : import_path.default.join(currentWorkspacePath, "backups", "daily");
   ensureDir(dir);
   const file = import_path.default.join(dir, `${reason}-${stamp}.json`);
   const snapshot = {
@@ -5080,43 +5172,542 @@ function computePaperHealth() {
     };
   });
 }
-function progressAnalytics() {
-  const byPaper = [1, 2, 3].map((paperNumber) => {
-    const questions = state.questions.filter((question) => Number(question.paper_number) === paperNumber);
-    const attempts = state.attempts.filter((attempt) => questions.some((question) => question.id === attempt.question_id));
-    const errors = state.errors.filter((error) => questions.some((question) => question.id === error.question_id));
-    const latestScore = attempts.filter((attempt) => attempt.score_percent !== null && attempt.score_percent !== void 0).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0]?.score_percent;
+function asList(value) {
+  if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean);
+  if (typeof value === "string") return value.split(/[;|,]/).map((item) => item.trim()).filter(Boolean);
+  return [];
+}
+function toSubject(record) {
+  const idValue = String(record.subject_id ?? record.id ?? guessSubjectId(record.paper_number));
+  return {
+    id: idValue,
+    name: String(record.subject_name ?? record.name ?? idValue),
+    paper_number: record.paper_number ? Number(record.paper_number) : void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toPaper(record) {
+  return {
+    id: String(record.id),
+    paper_name: String(record.paper_name ?? record.name ?? record.title ?? `Paper ${record.paper_number ?? "?"}`),
+    paper_number: Number(record.paper_number ?? 0),
+    subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
+    subject_name: String(record.subject_name ?? record.module_code ?? record.subject_id ?? `Paper ${record.paper_number ?? "?"}`),
+    source_type: String(record.source_type ?? "exam"),
+    year: record.year ? Number(record.year) : void 0,
+    collection_name: record.collection_name ?? void 0,
+    duration_minutes: record.duration_minutes ? Number(record.duration_minutes) : void 0,
+    total_marks: record.total_marks ? Number(record.total_marks) : void 0,
+    notes: record.notes ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toTopic(record) {
+  return {
+    id: String(record.id),
+    paper_number: record.paper_number ? Number(record.paper_number) : void 0,
+    subject_id: record.subject_id ?? record.module_code ?? void 0,
+    parent_topic_id: record.parent_topic_id ?? record.parent_topic ?? null,
+    topic_name: String(record.topic_name ?? record.title ?? "Untitled topic"),
+    topic_family: record.topic_family ?? record.domain_tag ?? void 0,
+    roi: record.roi !== void 0 ? Number(record.roi) : record.roi_score !== void 0 ? Number(record.roi_score) : void 0,
+    rote_score: record.rote_score !== void 0 ? Number(record.rote_score) : record.rote_mark !== void 0 ? Number(record.rote_mark) : void 0,
+    notes: record.notes ?? record.mastery_standard ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toQuestion(record) {
+  return {
+    id: String(record.id),
+    paper_id: String(record.paper_id ?? ""),
+    paper_number: Number(record.paper_number ?? 0),
+    subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
+    year: record.year ? Number(record.year) : void 0,
+    source_type: String(record.source_type ?? "exam"),
+    collection_name: record.collection_name ?? void 0,
+    question_number: String(record.question_number ?? ""),
+    subquestion: record.subquestion ?? void 0,
+    topic_id: record.topic_id ?? record.primary_topic_id ?? void 0,
+    question_type: record.question_type ?? record.asset_type ?? void 0,
+    clean_latex: String(record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ""),
+    marks: record.marks !== void 0 ? Number(record.marks) : record.marks_available !== void 0 ? Number(record.marks_available) : void 0,
+    difficulty: record.difficulty !== void 0 ? Number(record.difficulty) : void 0,
+    tags: asList(record.tags).length ? asList(record.tags) : [...asList(record.topic_tags), ...asList(record.technique_tags)],
+    source_ref: record.source_ref ?? record.source_document_id ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toDrill(record) {
+  return {
+    id: String(record.id),
+    parent_question_id: record.parent_question_id ?? record.question_id ?? void 0,
+    topic_id: record.topic_id ?? record.topic_node_id ?? void 0,
+    paper_number: record.paper_number ? Number(record.paper_number) : void 0,
+    subject_id: record.subject_id ?? void 0,
+    drill_type: String(record.drill_type ?? "practice"),
+    prompt_latex: String(record.prompt_latex ?? record.prompt ?? ""),
+    answer_latex: record.answer_latex ?? record.answer ?? void 0,
+    difficulty: record.difficulty !== void 0 ? Number(record.difficulty) : void 0,
+    tags: asList(record.tags),
+    source: record.source ?? record.source_type ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toAttempt(record) {
+  const result = record.result ?? (record.score_percent !== void 0 ? Number(record.score_percent) >= 80 ? "solved" : Number(record.score_percent) >= 50 ? "shaky" : "failed" : record.status === "abandoned" ? "abandoned" : "shaky");
+  return {
+    id: String(record.id),
+    question_id: String(record.question_id),
+    result,
+    duration_seconds: record.duration_seconds ? Number(record.duration_seconds) : void 0,
+    comment: record.comment ?? record.reflection_short ?? record.next_action ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toErrorTally(record) {
+  return {
+    id: String(record.id),
+    question_id: String(record.question_id),
+    attempt_id: record.attempt_id ?? void 0,
+    topic_id: record.topic_id ?? record.topic_node_id ?? void 0,
+    error_type: String(record.error_type ?? "concept"),
+    comment: String(record.comment ?? record.root_cause ?? ""),
+    count: Number(record.count ?? 1),
+    reattempt_due_at: record.reattempt_due_at ?? record.retest_due_at ?? void 0,
+    resolved_at: record.resolved_at ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function toMaterial(record) {
+  return {
+    id: String(record.id),
+    title: String(record.title ?? record.original_filename ?? "Material"),
+    material_type: String(record.material_type ?? materialTypeFromPath(record.file_path ?? record.stored_path ?? record.url)),
+    file_path: record.file_path ?? record.stored_path ?? void 0,
+    url: record.url ?? void 0,
+    paper_number: record.paper_number ? Number(record.paper_number) : void 0,
+    subject_id: record.subject_id ?? void 0,
+    topic_id: record.topic_id ?? void 0,
+    question_id: record.question_id ?? (record.linked_entity_type === "question" ? record.linked_entity_id : void 0),
+    tags: asList(record.tags),
+    notes: record.notes ?? void 0,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  };
+}
+function allSubjects() {
+  const map = /* @__PURE__ */ new Map();
+  for (const subject of state.subjects.map(toSubject)) map.set(subject.id, subject);
+  for (const paper of state.papers.map(toPaper)) {
+    if (!map.has(paper.subject_id)) {
+      map.set(paper.subject_id, {
+        id: paper.subject_id,
+        name: paper.subject_name,
+        paper_number: paper.paper_number,
+        created_at: paper.created_at,
+        updated_at: paper.updated_at
+      });
+    }
+  }
+  for (const question of state.questions.map(toQuestion)) {
+    if (!map.has(question.subject_id)) {
+      map.set(question.subject_id, {
+        id: question.subject_id,
+        name: question.subject_id,
+        paper_number: question.paper_number,
+        created_at: question.created_at,
+        updated_at: question.updated_at
+      });
+    }
+  }
+  return [...map.values()].sort((a, b) => String(a.paper_number ?? 99).localeCompare(String(b.paper_number ?? 99)) || a.name.localeCompare(b.name));
+}
+function allTopics() {
+  const topics = [...state.topics.map(toTopic)];
+  for (const legacy of state.topic_nodes.map(toTopic)) {
+    if (!topics.some((topic) => topic.id === legacy.id)) topics.push(legacy);
+  }
+  return topics;
+}
+function allDrills() {
+  const drills = [...state.drills.map(toDrill)];
+  for (const legacy of state.drill_items.map(toDrill)) {
+    if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy);
+  }
+  return drills;
+}
+function allMaterials() {
+  const materials = [...state.materials.map(toMaterial)];
+  for (const attachment of state.resource_attachments.map(toMaterial)) {
+    if (!materials.some((material) => material.id === attachment.id)) materials.push(attachment);
+  }
+  return materials;
+}
+function listSubjects() {
+  return allSubjects();
+}
+function listVaultPapers() {
+  return state.papers.map(toPaper);
+}
+function listPaperTree(filters = {}) {
+  const questions = state.questions.map(toQuestion);
+  const attempts = state.attempts.map(toAttempt);
+  const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)];
+  const filteredQuestions = questions.filter((question) => {
+    if (filters.paper_number && Number(question.paper_number) !== Number(filters.paper_number)) return false;
+    if (filters.subject_id && question.subject_id !== filters.subject_id) return false;
+    if (filters.source_type && question.source_type !== filters.source_type) return false;
+    if (filters.year_or_collection) {
+      const key = question.year ? String(question.year) : question.collection_name ?? "";
+      if (key !== String(filters.year_or_collection)) return false;
+    }
+    return true;
+  });
+  const metricFor = (items) => ({
+    questions: items.length,
+    attempted: attempts.filter((attempt) => items.some((question) => question.id === attempt.question_id)).length,
+    errors: errors.filter((error) => items.some((question) => question.id === error.question_id) && !error.resolved_at).reduce((sum, error) => sum + Number(error.count ?? 1), 0),
+    neglected_days: neglectedDays(items, attempts)
+  });
+  const paperNumbers = Array.from(new Set(questions.map((question) => question.paper_number))).filter(Boolean);
+  const papers = paperNumbers.map((paperNumber) => {
+    const paperRecords = state.papers.map(toPaper).filter((paper) => Number(paper.paper_number) === Number(paperNumber));
+    const base = paperRecords[0] ?? {
+      id: `paper-${paperNumber}`,
+      paper_name: `Paper ${paperNumber}`,
+      paper_number: Number(paperNumber),
+      subject_id: guessSubjectId(paperNumber),
+      subject_name: `Paper ${paperNumber}`,
+      source_type: "exam",
+      created_at: now(),
+      updated_at: now()
+    };
+    return { ...base, ...metricFor(questions.filter((question) => question.paper_number === paperNumber)) };
+  });
+  const subjects = allSubjects().filter((subject) => !filters.paper_number || Number(subject.paper_number) === Number(filters.paper_number)).map((subject) => ({ ...subject, ...metricFor(questions.filter((question) => question.subject_id === subject.id)) }));
+  const sources = Array.from(new Set(filteredQuestions.map((question) => question.source_type))).map((sourceType) => ({
+    source_type: sourceType,
+    label: sourceLabel(sourceType),
+    ...metricFor(filteredQuestions.filter((question) => question.source_type === sourceType))
+  }));
+  const collections = Array.from(new Set(filteredQuestions.map((question) => question.year ? String(question.year) : question.collection_name ?? "Unsorted"))).map((key) => ({
+    key,
+    label: key,
+    year: /^\d{4}$/.test(key) ? Number(key) : void 0,
+    collection_name: /^\d{4}$/.test(key) ? void 0 : key,
+    ...metricFor(filteredQuestions.filter((question) => (question.year ? String(question.year) : question.collection_name ?? "Unsorted") === key))
+  }));
+  const questionRows = filteredQuestions.map((question) => {
+    const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id);
     return {
-      paperNumber,
+      ...question,
+      attempt_count: questionAttempts.length,
+      error_count: errors.filter((error) => error.question_id === question.id && !error.resolved_at).length,
+      last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result
+    };
+  }).sort(questionSort);
+  return { papers, subjects, sources, collections, questions: questionRows };
+}
+function sourceLabel(sourceType) {
+  const labels = {
+    exam: "Core Exams",
+    mock: "Mocks",
+    diagnostic: "Diagnostics",
+    tutorial: "Tutorials",
+    class_test: "Class Tests",
+    ai_simulated: "AI Simulated Papers"
+  };
+  return labels[sourceType] ?? sourceType;
+}
+function neglectedDays(questions, attempts) {
+  const latest = attempts.filter((attempt) => questions.some((question) => question.id === attempt.question_id)).map((attempt) => new Date(attempt.created_at).getTime()).sort((a, b) => b - a)[0];
+  if (!latest) return questions.length ? 999 : 0;
+  return Math.max(0, Math.floor((Date.now() - latest) / 864e5));
+}
+function questionSort(a, b) {
+  return Number(a.question_number) - Number(b.question_number) || String(a.question_number).localeCompare(String(b.question_number)) || String(a.subquestion ?? "").localeCompare(String(b.subquestion ?? ""));
+}
+function listVaultTopics(filters = {}) {
+  const topics = allTopics();
+  if (!filters || Object.keys(filters).length === 0) return topics;
+  return topics.filter((topic) => {
+    if (filters.paper_number && Number(topic.paper_number) !== Number(filters.paper_number)) return false;
+    if (filters.subject_id && topic.subject_id !== filters.subject_id) return false;
+    if (filters.search) {
+      const haystack = [topic.topic_name, topic.topic_family, topic.notes].join(" ").toLowerCase();
+      if (!haystack.includes(String(filters.search).toLowerCase())) return false;
+    }
+    return true;
+  });
+}
+function getTopicDetail(topicId) {
+  const topic = allTopics().find((item) => item.id === topicId);
+  if (!topic) throw new Error(`Missing topic ${topicId}`);
+  const questions = state.questions.map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ""));
+  const drills = allDrills().filter((drill) => drill.topic_id === topic.id || questions.some((question) => question.id === drill.parent_question_id));
+  const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.topic_id === topic.id || questions.some((question) => question.id === error.question_id));
+  const materials = allMaterials().filter((material) => material.topic_id === topic.id || questions.some((question) => question.id === material.question_id));
+  return {
+    topic,
+    questions,
+    drills,
+    errors,
+    materials,
+    metrics: {
       questions: questions.length,
-      attempts: attempts.length,
-      errors: errors.filter((error) => !["Resolved", "Archived"].includes(error.status)).length,
-      latestScore: latestScore ?? null
+      attempted: state.attempts.map(toAttempt).filter((attempt) => questions.some((question) => question.id === attempt.question_id)).length,
+      errors: errors.length,
+      neglected_days: neglectedDays(questions, state.attempts.map(toAttempt))
+    }
+  };
+}
+function getQuestionDetail(questionId) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  if (!question) throw new Error(`Missing question ${questionId}`);
+  const paperQuestions = state.questions.map(toQuestion).filter((item) => item.paper_id === question.paper_id || item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)).sort(questionSort);
+  const index = paperQuestions.findIndex((item) => item.id === question.id);
+  return {
+    question,
+    attempts: state.attempts.map(toAttempt).filter((attempt) => attempt.question_id === question.id),
+    errors: [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.question_id === question.id),
+    drills: listQuestionDrills(question.id),
+    materials: listMaterialsForContext({ linked_type: "question", linked_id: question.id }),
+    similar: listSimilarQuestions(question.id),
+    previous: paperQuestions[index - 1] ?? null,
+    next: paperQuestions[index + 1] ?? null
+  };
+}
+function listSimilarQuestions(questionId) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  if (!question) return [];
+  return state.questions.map(toQuestion).filter((item) => item.id !== question.id).filter((item) => item.question_type === question.question_type || item.topic_id === question.topic_id || item.tags.some((tag) => question.tags.includes(tag))).slice(0, 20);
+}
+function listQuestionDrills(questionId) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  if (!question) return [];
+  return allDrills().filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag))).slice(0, 30);
+}
+function createAttemptSimple(payload) {
+  const question = state.questions.find((item) => item.id === payload.question_id);
+  if (!question) throw new Error(`Missing question ${payload.question_id}`);
+  const active = getActiveSession().session;
+  const durationSeconds = Number(payload.duration_seconds ?? active?.elapsed_seconds ?? elapsedForSession(active) ?? 0) || void 0;
+  const attempt = createEntity("attempts", {
+    question_id: payload.question_id,
+    result: payload.result,
+    duration_seconds: durationSeconds,
+    comment: payload.comment ?? null,
+    status: "completed",
+    mode: "paper_first",
+    title: `${payload.result} - ${question.title ?? question.id}`
+  });
+  if (payload.result === "solved") {
+    updateEntity("questions", payload.question_id, { status: "Marked", retest_due_at: null });
+  } else {
+    updateEntity("questions", payload.question_id, { status: "Reattempt Due", retest_due_at: addDays(payload.result === "shaky" ? 3 : 1) });
+  }
+  return toAttempt(attempt);
+}
+function createErrorTallySimple(payload) {
+  const existing = state.error_tallies.find(
+    (item) => item.question_id === payload.question_id && item.error_type === payload.error_type && String(item.comment ?? "").trim() === String(payload.comment ?? "").trim() && !item.resolved_at
+  );
+  if (existing) {
+    return toErrorTally(updateEntity("error_tallies", existing.id, { count: Number(existing.count ?? 1) + 1, reattempt_due_at: payload.reattempt_due_at ?? existing.reattempt_due_at }));
+  }
+  const question = state.questions.find((item) => item.id === payload.question_id);
+  const tally = createEntity("error_tallies", {
+    question_id: payload.question_id,
+    attempt_id: payload.attempt_id ?? null,
+    topic_id: payload.topic_id ?? question?.topic_id ?? question?.primary_topic_id ?? null,
+    error_type: payload.error_type,
+    comment: payload.comment,
+    count: 1,
+    reattempt_due_at: payload.reattempt_due_at ?? addDays(1)
+  });
+  if (question) updateEntity("questions", question.id, { status: "Reattempt Due", retest_due_at: tally.reattempt_due_at });
+  return toErrorTally(tally);
+}
+function listErrorTallies(filters = {}) {
+  return state.error_tallies.map(toErrorTally).filter((error) => {
+    if (filters.question_id && error.question_id !== filters.question_id) return false;
+    if (filters.topic_id && error.topic_id !== filters.topic_id) return false;
+    return true;
+  });
+}
+function resolveErrorTally(errorId) {
+  return toErrorTally(updateEntity("error_tallies", errorId, { resolved_at: now() }));
+}
+function listReattemptQueueSimple() {
+  const today = dayKey();
+  const attempts = state.attempts.map(toAttempt);
+  const errors = state.error_tallies.map(toErrorTally);
+  return state.questions.map(toQuestion).flatMap((question) => {
+    const latest = attempts.filter((attempt) => attempt.question_id === question.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    const questionErrors = errors.filter((error) => error.question_id === question.id && !error.resolved_at);
+    const dueError = questionErrors.find((error) => !error.reattempt_due_at || String(error.reattempt_due_at) <= today);
+    const badAttempt = latest && ["shaky", "failed", "abandoned"].includes(String(latest.result));
+    if (!badAttempt && !dueError && questionErrors.reduce((sum, error) => sum + error.count, 0) < 3) return [];
+    const reason = dueError ? `${dueError.error_type} error - ${dueError.comment}` : badAttempt ? `Last result was ${latest.result}` : "High error tally";
+    return [{
+      question,
+      reason,
+      error_id: dueError?.id,
+      error_count: questionErrors.reduce((sum, error) => sum + error.count, 0),
+      last_result: latest?.result,
+      due_at: dueError?.reattempt_due_at
+    }];
+  }).sort((a, b) => String(a.due_at ?? "").localeCompare(String(b.due_at ?? "")) || b.error_count - a.error_count);
+}
+function snoozeReattempt(payload) {
+  return updateEntity("error_tallies", payload.error_id, { reattempt_due_at: payload.reattempt_due_at });
+}
+function listMaterialsForContext(payload) {
+  const linkedType = payload.linked_type ?? payload.linkedType;
+  const linkedId = payload.linked_id ?? payload.linkedId;
+  return allMaterials().filter((material) => {
+    if (!linkedType || !linkedId) return true;
+    if (linkedType === "question" && material.question_id === linkedId) return true;
+    if (linkedType === "topic" && material.topic_id === linkedId) return true;
+    if (linkedType === "paper" && String(material.paper_number) === String(linkedId)) return true;
+    return state.material_links.some((link) => link.material_id === material.id && link.linked_type === linkedType && link.linked_id === linkedId);
+  });
+}
+function listPlanBlocks(filters = {}) {
+  const start = filters.start_at ? String(filters.start_at) : "";
+  const end = filters.end_at ? String(filters.end_at) : "";
+  return state.plan_blocks.filter((block) => !start || String(block.end_at ?? block.start_at) >= start).filter((block) => !end || String(block.start_at) <= end).sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
+}
+function createPlanBlock(payload) {
+  return createEntity("plan_blocks", payload);
+}
+function updatePlanBlock(blockId, patch) {
+  return updateEntity("plan_blocks", blockId, patch);
+}
+function deletePlanBlock(blockId) {
+  return archiveEntity("plan_blocks", blockId);
+}
+function getActiveSession() {
+  const activeRaw = state.sessions.find((session2) => ["active", "paused"].includes(session2.status)) ?? null;
+  const session = activeRaw ? {
+    id: String(activeRaw.id),
+    active_question_id: activeRaw.active_question_id ?? activeRaw.question_id ?? void 0,
+    active_plan_block_id: activeRaw.active_plan_block_id ?? void 0,
+    title: String(activeRaw.title ?? "Active work"),
+    started_at: activeRaw.started_at ?? void 0,
+    paused_at: activeRaw.paused_at ?? void 0,
+    completed_at: activeRaw.completed_at ?? void 0,
+    elapsed_seconds: elapsedForSession(activeRaw),
+    status: activeRaw.status,
+    created_at: activeRaw.created_at,
+    updated_at: activeRaw.updated_at
+  } : null;
+  const question = session?.active_question_id ? state.questions.map(toQuestion).find((item) => item.id === session.active_question_id) ?? null : null;
+  const planBlock = session?.active_plan_block_id ? state.plan_blocks.find((item) => item.id === session.active_plan_block_id) ?? null : null;
+  return { session, question, plan_block: planBlock };
+}
+function elapsedForSession(session) {
+  if (!session?.started_at) return Number(session?.elapsed_seconds ?? 0);
+  const end = session.status === "paused" && session.paused_at ? new Date(session.paused_at).getTime() : Date.now();
+  return Math.max(0, Math.floor((end - new Date(session.started_at).getTime()) / 1e3));
+}
+function startSessionForQuestion(payload) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === payload.question_id);
+  if (!question) throw new Error(`Missing question ${payload.question_id}`);
+  for (const session of state.sessions.filter((item) => item.status === "active")) {
+    updateEntity("sessions", session.id, { status: "paused", paused_at: now(), elapsed_seconds: elapsedForSession(session) });
+  }
+  createEntity("sessions", {
+    active_question_id: question.id,
+    active_plan_block_id: payload.plan_block_id ?? null,
+    title: `Attempt ${question.question_number}${question.subquestion ?? ""}`,
+    status: "active",
+    started_at: now(),
+    planned_duration_minutes: payload.planned_duration_minutes ?? 25,
+    session_type: "Question"
+  });
+  updateEntity("questions", question.id, { status: "Active" });
+  return getActiveSession();
+}
+function pauseActiveSession() {
+  const active = state.sessions.find((session) => session.status === "active");
+  if (!active) return getActiveSession();
+  updateEntity("sessions", active.id, { status: "paused", paused_at: now(), elapsed_seconds: elapsedForSession(active) });
+  return getActiveSession();
+}
+function resumeActiveSession() {
+  const active = state.sessions.find((session) => session.status === "paused");
+  if (!active) return getActiveSession();
+  updateEntity("sessions", active.id, { status: "active", started_at: now(), paused_at: null });
+  return getActiveSession();
+}
+function completeActiveSession() {
+  const active = state.sessions.find((session) => ["active", "paused"].includes(session.status));
+  if (!active) return getActiveSession();
+  updateEntity("sessions", active.id, { status: "completed", completed_at: now(), elapsed_seconds: elapsedForSession(active) });
+  return getActiveSession();
+}
+function abandonActiveSession() {
+  const active = state.sessions.find((session) => ["active", "paused"].includes(session.status));
+  if (!active) return getActiveSession();
+  updateEntity("sessions", active.id, { status: "abandoned", completed_at: now(), elapsed_seconds: elapsedForSession(active) });
+  return getActiveSession();
+}
+function simplifiedAnalytics() {
+  const tree = listPaperTree();
+  const topics = allTopics();
+  const questions = state.questions.map(toQuestion);
+  const attempts = state.attempts.map(toAttempt);
+  const errors = state.error_tallies.map(toErrorTally);
+  const errorsByType = Array.from(errors.reduce((acc, error) => acc.set(error.error_type, (acc.get(error.error_type) ?? 0) + error.count), /* @__PURE__ */ new Map())).map(([error_type, count]) => ({ error_type, count }));
+  const errorsByTopic = topics.map((topic) => ({
+    topic_id: topic.id,
+    topic_name: topic.topic_name,
+    count: errors.filter((error) => error.topic_id === topic.id).reduce((sum, error) => sum + error.count, 0)
+  })).filter((item) => item.count > 0);
+  const attemptsByDay = Array.from({ length: 28 }, (_, index) => {
+    const date = /* @__PURE__ */ new Date();
+    date.setUTCDate(date.getUTCDate() - (27 - index));
+    const key = date.toISOString().slice(0, 10);
+    const dayAttempts = attempts.filter((attempt) => String(attempt.created_at).startsWith(key));
+    return {
+      date: key,
+      solved: dayAttempts.filter((attempt) => attempt.result === "solved").length,
+      shaky: dayAttempts.filter((attempt) => attempt.result === "shaky").length,
+      failed: dayAttempts.filter((attempt) => attempt.result === "failed").length,
+      abandoned: dayAttempts.filter((attempt) => attempt.result === "abandoned").length
     };
   });
-  const errorTypes = state.errors.reduce((acc, error) => {
-    acc[error.error_type] = (acc[error.error_type] ?? 0) + 1;
-    return acc;
-  }, {});
+  const reattempts = listReattemptQueueSimple();
   return {
-    byPaper,
-    errorTypes,
-    paperHealth: computePaperHealth(),
-    heatmap: Array.from({ length: 28 }, (_, index) => {
-      const date = /* @__PURE__ */ new Date();
-      date.setUTCDate(date.getUTCDate() - (27 - index));
-      const key = date.toISOString().slice(0, 10);
+    neglectedPapers: tree.papers.map((paper) => ({ paper_number: paper.paper_number, label: paper.paper_name, neglected_days: paper.neglected_days ?? 0, questions: paper.questions, attempted: paper.attempted })),
+    neglectedTopics: topics.map((topic) => {
+      const topicQuestions = questions.filter((question) => question.topic_id === topic.id);
       return {
-        date: key,
-        minutes: state.sessions.filter((session) => session.date === key || String(session.created_at ?? "").startsWith(key)).reduce((sum, session) => sum + Number(session.actual_duration_minutes ?? 0), 0),
-        attempts: state.attempts.filter((attempt) => String(attempt.created_at ?? "").startsWith(key)).length,
-        errors: state.errors.filter((error) => String(error.created_at ?? "").startsWith(key)).length
+        topic_id: topic.id,
+        topic_name: topic.topic_name,
+        neglected_days: neglectedDays(topicQuestions, attempts),
+        questions: topicQuestions.length,
+        attempted: attempts.filter((attempt) => topicQuestions.some((question) => question.id === attempt.question_id)).length
       };
     }),
-    topics: state.topic_nodes,
-    attempts: state.attempts,
-    errors: state.errors,
-    weakPaper: computeWeakPaper()
+    errorsByType,
+    errorsByTopic,
+    attemptsByDay,
+    reattemptLoad: {
+      overdue: reattempts.filter((item) => item.due_at && item.due_at < dayKey()).length,
+      dueToday: reattempts.filter((item) => !item.due_at || item.due_at <= dayKey()).length,
+      highTally: reattempts.filter((item) => item.error_count >= 3).length
+    },
+    recentErrors: errors.slice(-20).reverse(),
+    neverAttemptedQuestions: questions.filter((question) => !attempts.some((attempt) => attempt.question_id === question.id)).slice(0, 50)
   };
 }
 function logFocusEvent(payload) {
@@ -5265,15 +5856,20 @@ function replayEvents() {
   return { imported };
 }
 var TEMPLATE_FILES = {
-  "papers.csv": `paper_id,name,paper_number,year,duration_minutes,source_type,notes
-PAPER-2024-1,Engineering Scholarship Paper I 2024,1,2024,180,schols,
-PAPER-2024-2,Engineering Scholarship Paper II 2024,2,2024,180,schols,
+  "papers.csv": `paper_id,paper_name,paper_number,subject_id,subject_name,source_type,year,collection_name,duration_minutes,total_marks,notes
+P1-MATH-2024,Paper I Mathematics,1,MATH,Mathematics,exam,2024,Schols 2024,180,100,
+P2-THERMO-TUT10,Paper II Thermodynamics Tutorial 10,2,THERMO,Thermodynamics,tutorial,,Tutorial 10,60,40,
+`,
+  "topics.csv": `topic_id,paper_number,subject_id,parent_topic_id,topic_name,topic_family,roi,rote_score,notes
+TOPIC-VECTORS-001,1,MATH,,3D Vector Geometry,Linear Algebra,9,90,Common exam construction topic
+TOPIC-THERMO-001,2,THERMO,,Thermal Expansion,Thermodynamics,8,70,Kelvin conversions and setup traps
 `,
   "source_documents.csv": `source_document_id,title,doc_type,paper_number,year,module_code,file_path,ocr_status,page_count,notes
 SRC-001,2024 Engineering Schols Paper II,past_paper,2,2024,,materials/papers/2024_paper_2.pdf,complete,12,
 `,
-  "questions.csv": `question_id,year,paper_number,question_number,subquestion,page_start,page_end,raw_text,clean_text,content_format,marks_available,estimated_minutes,primary_topic_id,topic_tags,technique_tags,difficulty,source_document_id,schols_twist,status,domain_tag,topic_family,asset_type
-Q-2024-P2-03A,2024,2,3,a,4,4,"Raw OCR text with LaTeX: Find $M(x)$ for a beam with load $w(x)=kx$.","Find the bending moment $M(x)$ if \\(\\frac{dV}{dx}=-w(x)\\). Use \\[\\frac{dM}{dx}=V(x)\\] and state boundary conditions.",latex,20,25,TOP-P2-STAT-001,"Statics;Beams","Tech-FBD;Tech-Moments",4,SRC-001,"Non-obvious support reaction geometry with $R_A$ and $R_B$",Ready,P2-Mechanics,T-Statics-Structures,Type-PPQ
+  "questions.csv": `question_id,paper_id,paper_number,subject_id,year,source_type,collection_name,question_number,subquestion,topic_id,question_type,clean_latex,marks,difficulty,tags,source_ref
+Q-2024-P1-01A,P1-MATH-2024,1,MATH,2024,exam,Schols 2024,1,a,TOPIC-VECTORS-001,line_equation,"Find the vector equation of the line through \\((1,2,3)\\) and \\((4,5,6)\\).",10,3,"vectors;line;points",Schols 2024 P1
+Q-TUT10-THERMO-01,P2-THERMO-TUT10,2,THERMO,,tutorial,Tutorial 10,1,,TOPIC-THERMO-001,unit_conversion,"A gas volume is quoted at \\(25^\\circ C\\). Convert to Kelvin before using \\(pV=nRT\\).",8,2,"thermo;kelvin;setup",Tutorial 10
 `,
   "topic_nodes.csv": `topic_id,paper_number,module_code,topic_name,parent_topic,topic_type,domain_tag,topic_family,technique_tags,asset_type,roi_band,roi_score,rote_mark,friction_score,exam_frequency,mastery_standard,target_reps,status
 TOP-P3-CIR-001,3,1E6,Thevenin Equivalent,Circuit Theorems,problem_type,P3-Elec,T-AnalogueCircuits,Tech-TheveninTheorem,Type-PPQ,HIGH,90,75,35,7,timed_question,40,Active
@@ -5284,6 +5880,9 @@ TECH-THEVENIN,Tech-TheveninTheorem,P3-Elec,T-AnalogueCircuits,HIGH,80,"Linearity
   "drill_items.csv": `drill_id,topic_node_id,paper_id,question_id,derivation_id,drill_type,prompt,answer,content_format,target_seconds,difficulty,next_due_at,tags
 DRILL-001,TOP-P3-CIR-001,,,,flash,"State Thevenin theorem and write $V_{th}$ in terms of the open-circuit voltage.","Any linear network can be replaced by $V_{th}$ in series with $R_{th}$.",latex,5,2,2026-05-05,"circuits;thevenin"
 `,
+  "drills.csv": `drill_id,parent_question_id,topic_id,paper_number,subject_id,drill_type,prompt_latex,answer_latex,difficulty,tags,source
+DRILL-Q-2024-P1-01A-001,Q-2024-P1-01A,TOPIC-VECTORS-001,1,MATH,similar_question,"Find the vector equation of a line through \\((0,1,2)\\) and \\((3,4,5)\\).","",3,"vectors;line;exam-like",AI generated from Q-2024-P1-01A
+`,
   "derivations.csv": `derivation_id,topic_node_id,name,final_form,skeleton_steps,common_failures,prerequisites,content_format,mastery_state
 DER-001,TOP-P2-BEAM-001,Euler-Bernoulli bending equation,"\\[\\frac{M}{I}=\\frac{\\sigma}{y}=\\frac{E}{R}\\]","Assume plane sections; relate strain to curvature; apply Hooke; connect stress resultants","Wrong neutral axis; wrong second moment","Hooke's law; curvature; moment of area",latex,Active
 `,
@@ -5293,8 +5892,14 @@ ATT-001,Q-2024-P2-03A,SES-001,1,kill_zone,2026-05-04T09:00:00.000Z,2026-05-04T09
   "errors.csv": `error_id,attempt_id,question_id,topic_node_id,error_type,error_subtype,severity,root_cause,lost_marks_estimate,fix_action,status,retest_due_at
 ERR-001,ATT-001,Q-2024-P2-03A,TOP-P2-STAT-001,setup_failure,FBD_missing_force,award_killer,"Ignored horizontal reaction at pin",5,"Do 3 pin-support FBD drills",Open,2026-05-06
 `,
+  "error_tallies.csv": `error_id,question_id,attempt_id,topic_id,error_type,comment,count,reattempt_due_at,resolved_at
+ERRT-Q-TUT10-THERMO-01-001,Q-TUT10-THERMO-01,,TOPIC-THERMO-001,memory,"forgot Kelvin conversion",1,2026-05-06,
+`,
   "materials_manifest.csv": `attachment_id,original_filename,stored_path,mime_type,hash,size_bytes,linked_entity_type,linked_entity_id
 ATTACH-001,2024_paper_2.pdf,materials/papers/2024_paper_2.pdf,application/pdf,,0,paper,PAPER-2024-2
+`,
+  "materials.csv": `material_id,title,material_type,file_path,url,paper_number,subject_id,topic_id,question_id,tags,notes
+MAT-THERMO-TUT10,Thermo Tutorial 10,pdf,C:\\Schols\\Thermo\\Tutorial10.pdf,,2,THERMO,TOPIC-THERMO-001,,"tutorial;thermo",
 `,
   "global_import_schema.csv": `kind,id,title,paper_number,year,question_number,subquestion,primary_topic_id,topic_name,domain_tag,topic_family,technique_tags,asset_type,content_format,text,source_document_id,linked_attachment_path,status,priority
 topic,TOP-P2-STAT-001,Statics and support reactions,2,,,,,Statics and support reactions,P2-Mechanics,T-Statics-Structures,"Tech-FBD;Tech-Moments",Type-Topic,plain,,,,Active,P1
@@ -5443,6 +6048,16 @@ var IPC_CHANNELS = {
     update: "entities.update",
     archive: "entities.archive"
   },
+  vault: {
+    subjects: "vault.subjects",
+    papers: "vault.papers",
+    paperTree: "vault.paperTree",
+    topics: "vault.topics",
+    topicDetail: "vault.topicDetail",
+    questionDetail: "vault.questionDetail",
+    similarQuestions: "vault.similarQuestions",
+    questionDrills: "vault.questionDrills"
+  },
   imports: {
     templates: "imports.templates",
     templateContent: "imports.templateContent",
@@ -5461,12 +6076,22 @@ var IPC_CHANNELS = {
   },
   attempts: {
     start: "attempts.start",
+    create: "attempts.create",
+    attachScreenshot: "attempts.attachScreenshot",
+    listForQuestion: "attempts.listForQuestion",
     mark: "attempts.mark",
     exportAiBundle: "attempts.exportAiBundle"
   },
   errors: {
+    tally: "errors.tally",
+    listTallies: "errors.listTallies",
+    listForQuestion: "errors.listForQuestion",
     resolve: "errors.resolve",
     reopen: "errors.reopen"
+  },
+  reattempts: {
+    list: "reattempts.list",
+    snooze: "reattempts.snooze"
   },
   drills: {
     queueDue: "drills.queueDue",
@@ -5474,9 +6099,26 @@ var IPC_CHANNELS = {
     morningKillTest: "drills.morningKillTest"
   },
   materials: {
+    listForContext: "materials.listForContext",
+    readDataUrl: "materials.readDataUrl",
     chooseAndImport: "materials.chooseAndImport",
     attachClipboardImage: "materials.attachClipboardImage",
-    readAttachmentDataUrl: "materials.readAttachmentDataUrl"
+    readAttachmentDataUrl: "materials.readAttachmentDataUrl",
+    link: "materials.link"
+  },
+  plan: {
+    listBlocks: "plan.listBlocks",
+    createBlock: "plan.createBlock",
+    updateBlock: "plan.updateBlock",
+    deleteBlock: "plan.deleteBlock"
+  },
+  activeWork: {
+    get: "activeWork.get",
+    startQuestion: "activeWork.startQuestion",
+    pause: "activeWork.pause",
+    resume: "activeWork.resume",
+    complete: "activeWork.complete",
+    abandon: "activeWork.abandon"
   },
   analytics: {
     dashboard: "analytics.dashboard",
@@ -5541,6 +6183,26 @@ function registerIpcHandlers(ipcMain2) {
     IPC_CHANNELS.entities.archive,
     async (_evt, payload) => archiveEntity(payload.table, payload.id)
   );
+  ipcMain2.handle(IPC_CHANNELS.vault.subjects, async () => listSubjects());
+  ipcMain2.handle(IPC_CHANNELS.vault.papers, async () => listVaultPapers());
+  ipcMain2.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload) => listPaperTree(payload ?? {}));
+  ipcMain2.handle(IPC_CHANNELS.vault.topics, async (_evt, payload) => listVaultTopics(payload ?? {}));
+  ipcMain2.handle(
+    IPC_CHANNELS.vault.topicDetail,
+    async (_evt, payload) => getTopicDetail(payload.topicId)
+  );
+  ipcMain2.handle(
+    IPC_CHANNELS.vault.questionDetail,
+    async (_evt, payload) => getQuestionDetail(payload.questionId)
+  );
+  ipcMain2.handle(
+    IPC_CHANNELS.vault.similarQuestions,
+    async (_evt, payload) => listSimilarQuestions(payload.questionId)
+  );
+  ipcMain2.handle(
+    IPC_CHANNELS.vault.questionDrills,
+    async (_evt, payload) => listQuestionDrills(payload.questionId)
+  );
   ipcMain2.handle(
     IPC_CHANNELS.imports.templates,
     async () => Object.keys(TEMPLATE_FILES).map((name) => ({
@@ -5594,6 +6256,15 @@ function registerIpcHandlers(ipcMain2) {
     async (_evt, payload) => updateEntity("sessions", payload.id, { status: "abandoned", summary: payload.reason })
   );
   ipcMain2.handle(IPC_CHANNELS.attempts.start, async (_evt, payload) => startAttempt(payload));
+  ipcMain2.handle(IPC_CHANNELS.attempts.create, async (_evt, payload) => createAttemptSimple(payload));
+  ipcMain2.handle(
+    IPC_CHANNELS.attempts.listForQuestion,
+    async (_evt, payload) => listEntities("attempts", { question_id: payload.questionId })
+  );
+  ipcMain2.handle(
+    IPC_CHANNELS.attempts.attachScreenshot,
+    async (_evt, payload) => attachAttemptScreenshot(payload)
+  );
   ipcMain2.handle(
     IPC_CHANNELS.attempts.mark,
     async (_evt, payload) => markAttempt(payload.id, payload.patch)
@@ -5602,10 +6273,40 @@ function registerIpcHandlers(ipcMain2) {
     IPC_CHANNELS.attempts.exportAiBundle,
     async (_evt, payload) => exportAiBundle(payload.id)
   );
+  ipcMain2.handle(IPC_CHANNELS.errors.tally, async (_evt, payload) => createErrorTallySimple(payload));
+  ipcMain2.handle(
+    IPC_CHANNELS.errors.listTallies,
+    async (_evt, payload) => listErrorTallies(payload ?? {})
+  );
+  ipcMain2.handle(
+    IPC_CHANNELS.errors.listForQuestion,
+    async (_evt, payload) => listErrorTallies({ question_id: payload.questionId })
+  );
   ipcMain2.handle(
     IPC_CHANNELS.errors.resolve,
-    async (_evt, payload) => resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
+    async (_evt, payload) => payload.id.startsWith("ETAL") || getEntity("error_tallies", payload.id) ? resolveErrorTally(payload.id) : resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
   );
+  ipcMain2.handle(IPC_CHANNELS.reattempts.list, async () => listReattemptQueueSimple());
+  ipcMain2.handle(IPC_CHANNELS.reattempts.snooze, async (_evt, payload) => snoozeReattempt(payload));
+  ipcMain2.handle(IPC_CHANNELS.activeWork.get, async () => getActiveSession());
+  ipcMain2.handle(
+    IPC_CHANNELS.activeWork.startQuestion,
+    async (_evt, payload) => startSessionForQuestion(payload)
+  );
+  ipcMain2.handle(IPC_CHANNELS.activeWork.pause, async () => pauseActiveSession());
+  ipcMain2.handle(IPC_CHANNELS.activeWork.resume, async () => resumeActiveSession());
+  ipcMain2.handle(IPC_CHANNELS.activeWork.complete, async () => completeActiveSession());
+  ipcMain2.handle(IPC_CHANNELS.activeWork.abandon, async () => abandonActiveSession());
+  ipcMain2.handle(
+    IPC_CHANNELS.plan.listBlocks,
+    async (_evt, payload) => listPlanBlocks(payload ?? {})
+  );
+  ipcMain2.handle(IPC_CHANNELS.plan.createBlock, async (_evt, payload) => createPlanBlock(payload));
+  ipcMain2.handle(
+    IPC_CHANNELS.plan.updateBlock,
+    async (_evt, payload) => updatePlanBlock(payload.id, payload.patch)
+  );
+  ipcMain2.handle(IPC_CHANNELS.plan.deleteBlock, async (_evt, payload) => deletePlanBlock(payload.id));
   ipcMain2.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload) => reopenError(payload.id));
   ipcMain2.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload) => queueDueDrills(payload?.limit));
   ipcMain2.handle(
@@ -5613,6 +6314,10 @@ function registerIpcHandlers(ipcMain2) {
     async (_evt, payload) => submitDrillResult(payload.id, payload.result, payload.durationSeconds)
   );
   ipcMain2.handle(IPC_CHANNELS.drills.morningKillTest, async () => morningKillTest());
+  ipcMain2.handle(
+    IPC_CHANNELS.materials.listForContext,
+    async (_evt, payload) => listMaterialsForContext(payload ?? {})
+  );
   ipcMain2.handle(IPC_CHANNELS.materials.chooseAndImport, async (_evt, payload) => {
     const result = await import_electron.dialog.showOpenDialog({
       title: "Import materials",
@@ -5624,7 +6329,7 @@ function registerIpcHandlers(ipcMain2) {
     });
     if (result.canceled) return [];
     const workspace = getWorkspace();
-    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType, payload.linkedId));
+    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType ?? payload.linked_type, payload.linkedId ?? payload.linked_id));
   });
   ipcMain2.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
@@ -5651,26 +6356,22 @@ function registerIpcHandlers(ipcMain2) {
     }
   );
   ipcMain2.handle(IPC_CHANNELS.materials.readAttachmentDataUrl, async (_evt, payload) => {
-    const attachment = getEntity("resource_attachments", payload.id);
-    if (!attachment) throw new Error(`Missing attachment ${payload.id}`);
-    const storedPath = String(attachment.stored_path ?? attachment.file_path ?? "");
-    if (!storedPath) throw new Error(`Attachment ${payload.id} has no stored path`);
-    const workspacePath = getWorkspace().path;
-    const workspaceRoot = import_path2.default.resolve(workspacePath);
-    const fullPath = import_path2.default.resolve(workspacePath, storedPath);
-    if (!fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
-      throw new Error("Attachment path escaped workspace");
-    }
-    const buffer = import_fs2.default.readFileSync(fullPath);
-    const mime = String(attachment.mime_type ?? mimeType(import_path2.default.extname(fullPath).toLowerCase()));
-    return {
-      dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
-      mimeType: mime,
-      filename: String(attachment.original_filename ?? attachment.title ?? import_path2.default.basename(fullPath))
-    };
+    return readStoredFileDataUrl(payload.id);
   });
+  ipcMain2.handle(IPC_CHANNELS.materials.readDataUrl, async (_evt, payload) => {
+    return readStoredFileDataUrl(payload.id);
+  });
+  ipcMain2.handle(
+    IPC_CHANNELS.materials.link,
+    async (_evt, payload) => createEntity("material_links", {
+      material_id: payload.material_id,
+      linked_type: payload.linked_type,
+      linked_id: payload.linked_id,
+      title: `${payload.linked_type}:${payload.linked_id}`
+    })
+  );
   ipcMain2.handle(IPC_CHANNELS.analytics.dashboard, async () => dashboardSummary());
-  ipcMain2.handle(IPC_CHANNELS.analytics.progress, async () => progressAnalytics());
+  ipcMain2.handle(IPC_CHANNELS.analytics.progress, async () => simplifiedAnalytics());
   ipcMain2.handle(
     IPC_CHANNELS.backup.createSnapshot,
     async (_evt, payload) => createSnapshot(payload?.reason ?? "manual")
@@ -5713,6 +6414,61 @@ function registerIpcHandlers(ipcMain2) {
     IPC_CHANNELS.focus.emergencyUnlock,
     async (_evt, payload) => emergencyUnlock(payload)
   );
+}
+function readStoredFileDataUrl(id2) {
+  const attachment = getEntity("resource_attachments", id2) ?? getEntity("materials", id2);
+  if (!attachment) throw new Error(`Missing material ${id2}`);
+  const storedPath = String(attachment.stored_path ?? attachment.file_path ?? "");
+  if (!storedPath) throw new Error(`Material ${id2} has no local file path`);
+  const workspacePath = getWorkspace().path;
+  const workspaceRoot = import_path2.default.resolve(workspacePath);
+  const fullPath = import_path2.default.isAbsolute(storedPath) ? import_path2.default.resolve(storedPath) : import_path2.default.resolve(workspacePath, storedPath);
+  if (!import_path2.default.isAbsolute(storedPath) && !fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error("Material path escaped workspace");
+  }
+  const buffer = import_fs2.default.readFileSync(fullPath);
+  const mime = String(attachment.mime_type ?? mimeType(import_path2.default.extname(fullPath).toLowerCase()));
+  return {
+    dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
+    mimeType: mime,
+    filename: String(attachment.original_filename ?? attachment.title ?? import_path2.default.basename(fullPath))
+  };
+}
+function attachAttemptScreenshot(payload) {
+  let buffer;
+  if (payload.dataUrl) {
+    const [, base64] = String(payload.dataUrl).split(",");
+    buffer = Buffer.from(base64, "base64");
+  } else {
+    const image = import_electron.clipboard.readImage();
+    if (image.isEmpty()) throw new Error("No screenshot image found on clipboard");
+    buffer = image.toPNG();
+  }
+  const hash = import_crypto2.default.createHash("sha256").update(buffer).digest("hex");
+  const workspace = getWorkspace();
+  const storedPath = import_path2.default.join("materials", "screenshots", `${hash}.png`);
+  const fullPath = import_path2.default.join(workspace.path, storedPath);
+  import_fs2.default.mkdirSync(import_path2.default.dirname(fullPath), { recursive: true });
+  import_fs2.default.writeFileSync(fullPath, buffer);
+  const attachment = createEntity("resource_attachments", {
+    original_filename: `${hash}.png`,
+    stored_path: storedPath,
+    file_path: storedPath,
+    mime_type: "image/png",
+    hash,
+    size_bytes: buffer.length,
+    linked_entity_type: "attempt",
+    linked_entity_id: payload.attempt_id,
+    title: "Attempt screenshot"
+  });
+  return createEntity("attempt_attachments", {
+    attempt_id: payload.attempt_id,
+    question_id: payload.question_id,
+    file_path: storedPath,
+    file_type: "image",
+    attachment_id: attachment.id,
+    title: "Attempt screenshot"
+  });
 }
 function importMaterialFile(filePath, workspacePath, linkedType, linkedId) {
   const buffer = import_fs2.default.readFileSync(filePath);

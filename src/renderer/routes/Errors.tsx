@@ -1,81 +1,70 @@
 import React from 'react'
-import { CheckCircle2, RotateCcw } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2 } from 'lucide-react'
 import { api, useAsyncData } from '../api'
-import { ErrorState, LoadingState, PageHeader, PriorityBadge, QuickCreate, StatusBadge } from '../components'
-import { LatexText } from '../LatexText'
-import { ERROR_TYPES, ErrorRecord } from '@shared/types'
+import { ErrorState, LoadingState, PageHeader } from '../components'
+import type { ErrorTally } from '@shared/types'
 
 export default function Errors() {
-  const { data, loading, error, reload } = useAsyncData(() => api.entities.list<ErrorRecord>('errors'), [])
-  if (loading) return <LoadingState />
-  if (error) return <div className="page"><ErrorState message={error} /></div>
+  const errors = useAsyncData(() => api.errors.listTallies(), [])
+  const [range, setRange] = React.useState<'today' | 'week' | 'all'>('week')
+
+  const visible = React.useMemo(() => {
+    const rows = (errors.data as ErrorTally[] | null) ?? []
+    if (range === 'all') return rows
+    const cutoff = new Date()
+    cutoff.setDate(cutoff.getDate() - (range === 'today' ? 1 : 7))
+    return rows.filter((item) => new Date(item.created_at).getTime() >= cutoff.getTime())
+  }, [errors.data, range])
+
+  if (errors.loading) return <LoadingState />
+  if (errors.error) return <div className="page"><ErrorState message={errors.error} /></div>
 
   return (
     <section className="page">
-      <PageHeader eyebrow="Review" title="Error ledger">
-        <QuickCreate
-          title="Log Error"
-          fields={[
-            { name: 'question_id', label: 'Linked question ID' },
-            { name: 'error_type', label: 'Error type', type: 'select', options: [...ERROR_TYPES] },
-            { name: 'severity', label: 'Severity', type: 'select', options: ['low', 'medium', 'high', 'award_killer'] },
-            { name: 'root_cause', label: 'Root cause', type: 'textarea' },
-            { name: 'fix_action', label: 'Fix action', type: 'textarea' }
-          ]}
-          onSubmit={async (values) => {
-            await api.entities.create('errors', values)
-            await reload()
-          }}
-        />
+      <PageHeader eyebrow="Errors" title="Universal error tally">
+        <select className="select" value={range} onChange={(event) => setRange(event.target.value as 'today' | 'week' | 'all')}>
+          <option value="today">Today</option>
+          <option value="week">This week</option>
+          <option value="all">All</option>
+        </select>
       </PageHeader>
 
       <div className="panel overflow-hidden">
         <table className="dense-table">
           <thead>
             <tr>
-              <th>Error</th>
-              <th>Severity</th>
-              <th>Status</th>
-              <th>Retest due</th>
+              <th>Date</th>
+              <th>Question</th>
+              <th>Type</th>
+              <th>Comment</th>
+              <th>Count</th>
+              <th>Reattempt</th>
               <th>Action</th>
             </tr>
           </thead>
           <tbody>
-            {(data ?? []).map((item) => (
+            {visible.map((item) => (
               <tr key={item.id}>
+                <td>{item.created_at.slice(0, 10)}</td>
+                <td><Link className="text-ghost-100 hover:underline" to={`/questions/${item.question_id}`}>{item.question_id}</Link></td>
+                <td>{item.error_type}</td>
+                <td>{item.comment}</td>
+                <td>{item.count}</td>
+                <td>{item.reattempt_due_at ?? '-'}</td>
                 <td>
-                  <div className="font-medium text-ghost-100">{item.error_type}</div>
-                  <div className="mt-1 max-w-xl text-[12px] text-ghost-500">
-                    <LatexText>{item.root_cause}</LatexText>
-                  </div>
-                </td>
-                <td><PriorityBadge priority={item.priority} /></td>
-                <td><StatusBadge status={item.status} /></td>
-                <td>{item.retest_due_at ?? '-'}</td>
-                <td>
-                  {item.status === 'Resolved' ? (
-                    <button className="button" onClick={() => api.errors.reopen(item.id).then(reload)}>
-                      <RotateCcw size={14} /> Reopen
+                  {!item.resolved_at ? (
+                    <button className="button" onClick={() => api.errors.resolve(item.id).then(errors.reload)}>
+                      <CheckCircle2 size={14} />
+                      Clear
                     </button>
-                  ) : (
-                    <button
-                      className="button"
-                      onClick={async () => {
-                        const reason = window.prompt('Resolution requires a linked retest attempt or an explicit override reason. What closed this error?')
-                        if (!reason) return
-                        await api.errors.resolve(item.id, undefined, reason)
-                        await reload()
-                      }}
-                    >
-                      <CheckCircle2 size={14} /> Resolve
-                    </button>
-                  )}
+                  ) : 'cleared'}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!data?.length ? <div className="p-8 text-center text-sm text-ghost-500">No errors yet. That only means no evidence has been logged.</div> : null}
+        {!visible.length ? <div className="p-8 text-center text-sm text-ghost-500">No error tallies in this range.</div> : null}
       </div>
     </section>
   )

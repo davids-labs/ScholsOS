@@ -3,15 +3,19 @@ import { IPC_CHANNELS } from '@shared/ipc'
 import type { ImportEntity } from '@shared/types'
 
 const EXAMPLE_HEADERS: Record<ImportEntity, string[]> = {
-    papers: ['id', 'name', 'paper_number', 'year', 'duration_minutes', 'notes'],
+    papers: ['paper_id', 'paper_name', 'paper_number', 'subject_id', 'subject_name', 'source_type', 'year', 'collection_name'],
+    topics: ['topic_id', 'paper_number', 'subject_id', 'parent_topic_id', 'topic_name', 'topic_family', 'roi', 'rote_score'],
     source_documents: ['id', 'title', 'source_type', 'original_filename', 'status'],
     topic_nodes: ['id', 'topic_name', 'paper_number', 'topic_type', 'roi_score'],
     techniques: ['id', 'name', 'description', 'category'],
-    questions: ['id', 'title', 'paper_number', 'year', 'question_number', 'subquestion', 'clean_text', 'topic_tags', 'technique_tags', 'difficulty', 'estimated_minutes'],
+    questions: ['question_id', 'paper_id', 'paper_number', 'subject_id', 'year', 'source_type', 'collection_name', 'question_number', 'subquestion', 'topic_id', 'clean_latex', 'tags'],
+    drills: ['drill_id', 'parent_question_id', 'topic_id', 'paper_number', 'subject_id', 'drill_type', 'prompt_latex', 'answer_latex', 'tags'],
     drill_items: ['id', 'prompt', 'answer', 'drill_type', 'target_seconds'],
     derivations: ['id', 'title', 'final_form', 'skeleton_steps', 'topic_id'],
     attempts: ['id', 'question_id', 'mode', 'started_at', 'completed_at', 'score_raw'],
+    error_tallies: ['error_id', 'question_id', 'attempt_id', 'topic_id', 'error_type', 'comment', 'count', 'reattempt_due_at'],
     errors: ['id', 'question_id', 'error_type', 'severity', 'root_cause', 'fix_action', 'retest_due_at'],
+    materials: ['material_id', 'title', 'material_type', 'file_path', 'url', 'paper_number', 'subject_id', 'topic_id', 'question_id', 'tags'],
     materials_manifest: ['id', 'title', 'original_filename', 'mime_type', 'stored_path', 'hash']
 }
 

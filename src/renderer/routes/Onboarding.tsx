@@ -1,150 +1,83 @@
 import React from 'react'
-import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, ClipboardCopy, FolderOpen, Play, Upload } from 'lucide-react'
+import { ClipboardCopy, FolderOpen, Upload } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
-import { DashboardSummary, Question } from '@shared/types'
+import type { ImportEntity } from '@shared/types'
 
-type Step = {
-  title: string
-  detail: string
-  done: boolean
-  action: string
-  run: () => Promise<unknown>
-}
+const cards: Array<{ entity: ImportEntity; title: string; required: boolean }> = [
+  { entity: 'papers', title: '1. Papers', required: true },
+  { entity: 'topics', title: '2. Topics', required: true },
+  { entity: 'questions', title: '3. Questions', required: true },
+  { entity: 'drills', title: '4. Drills', required: true },
+  { entity: 'materials', title: '5. Materials', required: false }
+]
 
 export default function Onboarding() {
-  const navigate = useNavigate()
   const workspace = useAsyncData(() => api.workspace.get(), [])
-  const questions = useAsyncData(() => api.entities.list<Question>('questions'), [])
-  const dashboard = useAsyncData(() => api.analytics.dashboard(), [])
-  const [message, setMessage] = React.useState('Ready')
+  const [selected, setSelected] = React.useState<ImportEntity>('papers')
+  const [csv, setCsv] = React.useState('')
+  const [report, setReport] = React.useState<unknown>(null)
 
-  const summary = dashboard.data as DashboardSummary | null
-  const steps = React.useMemo<Step[]>(() => {
-    const hasQuestion = Boolean(questions.data?.length)
-    const hasAttempt = Number(summary?.attemptsThisWeek ?? 0) > 0
-    const hasRetest = Number(summary?.reattemptsDue ?? 0) > 0 || Number(summary?.dueErrors ?? 0) > 0
-    const hasBackup = Boolean(workspace.data?.last_backup_at)
-
-    return [
-      {
-        title: 'Workspace is live',
-        detail: workspace.data?.path ?? 'Create the local workspace and templates.',
-        done: Boolean(workspace.data?.path),
-        action: 'Create default workspace',
-        run: () => api.workspace.createDefault().then(() => workspace.reload())
-      },
-      {
-        title: 'Copy the global import schema',
-        detail: 'Use this as the master sheet, then split rows into topics, questions, and materials.',
-        done: hasQuestion,
-        action: 'Copy schema',
-        run: async () => {
-          const template = await api.imports.templateContent('global_import_schema.csv')
-          await navigator.clipboard.writeText(template.content)
-          setMessage('Copied global_import_schema.csv')
-        }
-      },
-      {
-        title: 'Import or create first questions',
-        detail: 'Questions need paper/year/number plus topic tags or a primary topic id.',
-        done: hasQuestion,
-        action: 'Copy questions template',
-        run: async () => {
-          const template = await api.imports.templateContent('questions.csv')
-          await navigator.clipboard.writeText(template.content)
-          setMessage('Copied questions.csv')
-        }
-      },
-      {
-        title: 'Run one timed attempt',
-        detail: 'A valid study hour needs task, timer, and output.',
-        done: hasAttempt,
-        action: 'Start sample block',
-        run: () =>
-          api.sessions.start({
-            title: 'First Schols timed attempt',
-            session_type: 'Timed Attempt',
-            planned_duration_minutes: 25,
-            focus_strictness: 'strict'
-          })
-      },
-      {
-        title: 'Create repair evidence',
-        detail: 'Log at least one real error so the app can schedule a retest.',
-        done: hasRetest,
-        action: 'Open Error Ledger',
-        run: async () => {
-          navigate('/errors')
-        }
-      },
-      {
-        title: 'Export a backup',
-        detail: workspace.data?.last_backup_at ? `Last backup: ${workspace.data.last_backup_at}` : 'Back up before relying on the workspace.',
-        done: hasBackup,
-        action: 'Create snapshot',
-        run: () => api.backup.createSnapshot('manual').then(() => workspace.reload())
-      }
-    ]
-  }, [navigate, questions.data?.length, summary?.attemptsThisWeek, summary?.dueErrors, summary?.reattemptsDue, workspace.data?.last_backup_at, workspace.data?.path])
-
-  async function runStep(step: Step) {
-    setMessage(`Running: ${step.title}`)
-    await step.run()
-    await Promise.all([workspace.reload(), questions.reload(), dashboard.reload()])
-    setMessage(`Done: ${step.title}`)
-  }
-
-  if (workspace.loading || questions.loading || dashboard.loading) return <LoadingState />
+  if (workspace.loading) return <LoadingState />
   if (workspace.error) return <div className="page"><ErrorState message={workspace.error} /></div>
+
+  async function loadTemplate(entity: ImportEntity) {
+    const template = await api.imports.templateContent(`${entity}.csv`)
+    setSelected(entity)
+    setCsv(template.content)
+    await navigator.clipboard.writeText(template.content)
+    setReport({ copied: `${entity}.csv` })
+  }
 
   return (
     <section className="page">
-      <PageHeader eyebrow="Onboarding" title="First hour setup">
+      <PageHeader eyebrow="Onboarding" title="Import the paper library">
         <button className="button" onClick={() => api.workspace.reveal()}>
           <FolderOpen size={14} />
           Reveal Workspace
         </button>
       </PageHeader>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px]">
-        <div className="panel overflow-hidden">
-          <div className="panel-header">
-            <div>
-              <div className="text-sm font-semibold text-ghost-100">Field checklist</div>
-              <div className="mt-1 text-[12px] text-ghost-500">Set up enough to start real work, then get out of setup mode.</div>
-            </div>
-          </div>
-          <div className="divide-y divide-ghost-800">
-            {steps.map((step) => (
-              <div key={step.title} className="flex flex-wrap items-center gap-3 p-4">
-                <div className={step.done ? 'grid h-7 w-7 place-items-center rounded-md bg-emerald-500/15 text-emerald-200' : 'grid h-7 w-7 place-items-center rounded-md bg-ghost-800 text-ghost-500'}>
-                  <CheckCircle2 size={16} />
+      <div className="mb-4 rounded-lg border border-ghost-800 bg-ghost-900 p-4 text-sm leading-6 text-ghost-400">
+        Baseline data comes from AI-tagged CSVs. Import order is papers, topics, questions, drills, then optional materials.
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
+        <div className="grid gap-3">
+          {cards.map((card) => (
+            <div key={card.entity} className={selected === card.entity ? 'panel border-ghost-600 p-4' : 'panel p-4'}>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-[180px] flex-1">
+                  <div className="text-sm font-semibold text-ghost-100">{card.title}</div>
+                  <div className="mt-1 text-[12px] text-ghost-500">{card.required ? 'Required' : 'Optional'} CSV baseline.</div>
                 </div>
-                <div className="min-w-[220px] flex-1">
-                  <div className="text-sm font-medium text-ghost-100">{step.title}</div>
-                  <div className="mt-1 text-[12px] text-ghost-500">{step.detail}</div>
-                </div>
-                <button className={step.done ? 'button' : 'button-primary'} onClick={() => runStep(step)}>
-                  {step.action.includes('Copy') ? <ClipboardCopy size={14} /> : step.action.includes('Start') ? <Play size={14} /> : <Upload size={14} />}
-                  {step.action}
+                <button className="button" onClick={() => loadTemplate(card.entity)}>
+                  <ClipboardCopy size={14} />
+                  Copy schema
+                </button>
+                <button className="button-primary" onClick={() => api.imports.chooseCsvAndImport(card.entity, 'update').then(setReport)}>
+                  <Upload size={14} />
+                  Choose CSV
                 </button>
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
 
-        <aside className="panel p-5">
-          <div className="text-sm font-semibold text-ghost-100">Import rule</div>
-          <p className="mt-3 text-sm leading-6 text-ghost-400">
-            Use `primary_topic_id` for exact links. Use `topic_family`, `topic_tags`, and `technique_tags` for broad retrieval and weak-node analytics.
-          </p>
-          <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] leading-5 text-ghost-400">
-            Topic detail now shows questions related by exact topic id, family, topic tags, and overlapping techniques.
+        <div className="panel p-4">
+          <div className="mb-3 text-sm font-semibold text-ghost-100">Preview and import pasted CSV</div>
+          <select className="select mb-3 w-full" value={selected} onChange={(event) => setSelected(event.target.value as ImportEntity)}>
+            {cards.map((card) => <option key={card.entity} value={card.entity}>{card.entity}</option>)}
+          </select>
+          <textarea className="textarea min-h-[280px] w-full font-mono" value={csv} onChange={(event) => setCsv(event.target.value)} />
+          <div className="mt-3 flex gap-2">
+            <button className="button" onClick={() => api.imports.previewCsv(selected, csv).then(setReport)}>Preview</button>
+            <button className="button-primary" onClick={() => api.imports.importCsv(selected, csv, 'update').then(setReport)}>Import</button>
           </div>
-          <div className="mt-4 text-[12px] text-ghost-500">{message}</div>
-        </aside>
+          <pre className="mt-4 max-h-[260px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
+            {report ? JSON.stringify(report, null, 2) : 'Import reports appear here.'}
+          </pre>
+        </div>
       </div>
     </section>
   )

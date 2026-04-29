@@ -1,13 +1,49 @@
 import { z } from 'zod'
+export type * as PaperFirst from './study'
+export type {
+  AttemptResult,
+  ErrorType,
+  LinkedType,
+  MaterialType,
+  SourceType,
+  Subject,
+  Subject as VaultSubject,
+  Paper as VaultPaper,
+  Topic as VaultTopic,
+  Question as VaultQuestion,
+  Drill as VaultDrill,
+  Attempt as VaultAttempt,
+  AttemptAttachment,
+  ErrorTally,
+  Material as VaultMaterial,
+  MaterialLink as VaultMaterialLink,
+  PlanBlock,
+  Session as VaultSession
+} from './study'
+export type {
+  ActiveWork,
+  PaperTree,
+  PaperTreeFilters,
+  QuestionDetail,
+  ReattemptItem,
+  TopicDetail,
+  VaultMetric
+} from './vault'
+export type { AnalyticsSnapshot, DayPlan } from './planning'
 
 export type EntityTable =
+  | 'subjects'
   | 'papers'
+  | 'topics'
   | 'source_documents'
   | 'questions'
   | 'topic_nodes'
+  | 'drills'
   | 'techniques'
   | 'labels'
   | 'attempts'
+  | 'attempt_attachments'
+  | 'error_tallies'
   | 'marking_records'
   | 'errors'
   | 'sessions'
@@ -18,8 +54,10 @@ export type EntityTable =
   | 'derivations'
   | 'derivation_attempts'
   | 'founding_documents'
+  | 'materials'
   | 'resource_attachments'
   | 'material_links'
+  | 'plan_blocks'
   | 'activity_events'
   | 'cycles'
   | 'projects'
@@ -49,13 +87,18 @@ export type SessionStatus = 'planned' | 'active' | 'paused' | 'completed' | 'aba
 export type AttemptMode = 'learn' | 'drill' | 'kill_zone' | 'reattempt' | 'exam_simulation' | 'salvage' | 'review'
 
 export const entityTables: EntityTable[] = [
+  'subjects',
   'papers',
+  'topics',
   'source_documents',
   'questions',
   'topic_nodes',
+  'drills',
   'techniques',
   'labels',
   'attempts',
+  'attempt_attachments',
+  'error_tallies',
   'marking_records',
   'errors',
   'sessions',
@@ -66,8 +109,10 @@ export const entityTables: EntityTable[] = [
   'derivations',
   'derivation_attempts',
   'founding_documents',
+  'materials',
   'resource_attachments',
   'material_links',
+  'plan_blocks',
   'activity_events',
   'cycles',
   'projects',
@@ -295,14 +340,18 @@ export type WorkspaceInfo = {
 
 export type ImportEntity =
   | 'papers'
+  | 'topics'
   | 'source_documents'
   | 'questions'
   | 'topic_nodes'
   | 'techniques'
+  | 'drills'
   | 'drill_items'
   | 'derivations'
   | 'attempts'
   | 'errors'
+  | 'error_tallies'
+  | 'materials'
   | 'materials_manifest'
 
 export type ImportReport = {

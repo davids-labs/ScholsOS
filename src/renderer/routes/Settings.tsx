@@ -7,14 +7,18 @@ import { ImportEntity } from '@shared/types'
 
 const importEntities: ImportEntity[] = [
   'papers',
+  'topics',
   'source_documents',
   'topic_nodes',
   'techniques',
   'questions',
+  'drills',
   'drill_items',
   'derivations',
   'attempts',
   'errors',
+  'error_tallies',
+  'materials',
   'materials_manifest'
 ]
 

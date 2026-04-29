@@ -1,10 +1,23 @@
 import React from 'react'
 import { IPC_CHANNELS } from '@shared/ipc'
 import {
+  ActiveWork,
+  AnalyticsSnapshot,
   DashboardSummary,
   EntityTable,
+  ErrorTally,
   ImportEntity,
   ImportReport,
+  PaperTree,
+  PaperTreeFilters,
+  PlanBlock,
+  QuestionDetail,
+  ReattemptItem,
+  TopicDetail,
+  VaultPaper,
+  VaultQuestion,
+  VaultSubject,
+  VaultTopic,
   WorkspaceInfo
 } from '@shared/types'
 
@@ -29,6 +42,22 @@ export const api = {
       window.schols.invoke<T>(IPC_CHANNELS.entities.update, { table, id, patch }),
     archive: <T = Record<string, unknown>>(table: EntityTable, id: string) =>
       window.schols.invoke<T>(IPC_CHANNELS.entities.archive, { table, id })
+  },
+  vault: {
+    subjects: () => window.schols.invoke<VaultSubject[]>(IPC_CHANNELS.vault.subjects),
+    papers: () => window.schols.invoke<VaultPaper[]>(IPC_CHANNELS.vault.papers),
+    paperTree: (filters?: PaperTreeFilters) =>
+      window.schols.invoke<PaperTree>(IPC_CHANNELS.vault.paperTree, filters ?? {}),
+    topics: (filters?: Record<string, unknown>) =>
+      window.schols.invoke<VaultTopic[]>(IPC_CHANNELS.vault.topics, filters ?? {}),
+    topicDetail: (topicId: string) =>
+      window.schols.invoke<TopicDetail>(IPC_CHANNELS.vault.topicDetail, { topicId }),
+    questionDetail: (questionId: string) =>
+      window.schols.invoke<QuestionDetail>(IPC_CHANNELS.vault.questionDetail, { questionId }),
+    similarQuestions: (questionId: string) =>
+      window.schols.invoke<VaultQuestion[]>(IPC_CHANNELS.vault.similarQuestions, { questionId }),
+    questionDrills: (questionId: string) =>
+      window.schols.invoke(IPC_CHANNELS.vault.questionDrills, { questionId })
   },
   imports: {
     templates: () => window.schols.invoke<Array<{ name: string; type: string }>>(IPC_CHANNELS.imports.templates),
@@ -57,15 +86,29 @@ export const api = {
   },
   attempts: {
     start: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.attempts.start, payload),
+    create: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.attempts.create, payload),
+    attachScreenshot: (payload: Record<string, unknown>) =>
+      window.schols.invoke(IPC_CHANNELS.attempts.attachScreenshot, payload),
+    listForQuestion: (questionId: string) =>
+      window.schols.invoke(IPC_CHANNELS.attempts.listForQuestion, { questionId }),
     mark: (id: string, patch: Record<string, unknown>) =>
       window.schols.invoke(IPC_CHANNELS.attempts.mark, { id, patch }),
     exportAiBundle: (id: string) =>
       window.schols.invoke<{ bundle: string; file: string }>(IPC_CHANNELS.attempts.exportAiBundle, { id })
   },
   errors: {
+    tally: (payload: Record<string, unknown>) => window.schols.invoke<ErrorTally>(IPC_CHANNELS.errors.tally, payload),
+    listTallies: (filters?: Record<string, unknown>) =>
+      window.schols.invoke<ErrorTally[]>(IPC_CHANNELS.errors.listTallies, filters ?? {}),
+    listForQuestion: (questionId: string) =>
+      window.schols.invoke<ErrorTally[]>(IPC_CHANNELS.errors.listForQuestion, { questionId }),
     resolve: (id: string, resolutionAttemptId?: string, overrideReason?: string) =>
       window.schols.invoke(IPC_CHANNELS.errors.resolve, { id, resolutionAttemptId, overrideReason }),
     reopen: (id: string) => window.schols.invoke(IPC_CHANNELS.errors.reopen, { id })
+  },
+  reattempts: {
+    list: () => window.schols.invoke<ReattemptItem[]>(IPC_CHANNELS.reattempts.list),
+    snooze: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.reattempts.snooze, payload)
   },
   drills: {
     queueDue: (limit?: number) => window.schols.invoke(IPC_CHANNELS.drills.queueDue, { limit }),
@@ -74,6 +117,13 @@ export const api = {
     morningKillTest: () => window.schols.invoke(IPC_CHANNELS.drills.morningKillTest)
   },
   materials: {
+    listForContext: (payload: Record<string, unknown>) =>
+      window.schols.invoke(IPC_CHANNELS.materials.listForContext, payload),
+    readDataUrl: (id: string) =>
+      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string }>(
+        IPC_CHANNELS.materials.readDataUrl,
+        { id }
+      ),
     chooseAndImport: (linkedType?: string, linkedId?: string) =>
       window.schols.invoke(IPC_CHANNELS.materials.chooseAndImport, { linkedType, linkedId }),
     attachClipboardImage: (dataUrl: string, linkedType: string, linkedId: string) =>
@@ -82,11 +132,29 @@ export const api = {
       window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string }>(
         IPC_CHANNELS.materials.readAttachmentDataUrl,
         { id }
-      )
+      ),
+    link: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.materials.link, payload)
+  },
+  plan: {
+    listBlocks: (filters?: Record<string, unknown>) =>
+      window.schols.invoke<PlanBlock[]>(IPC_CHANNELS.plan.listBlocks, filters ?? {}),
+    createBlock: (payload: Record<string, unknown>) => window.schols.invoke<PlanBlock>(IPC_CHANNELS.plan.createBlock, payload),
+    updateBlock: (id: string, patch: Record<string, unknown>) =>
+      window.schols.invoke<PlanBlock>(IPC_CHANNELS.plan.updateBlock, { id, patch }),
+    deleteBlock: (id: string) => window.schols.invoke(IPC_CHANNELS.plan.deleteBlock, { id })
+  },
+  activeWork: {
+    get: () => window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.get),
+    startQuestion: (payload: Record<string, unknown>) =>
+      window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.startQuestion, payload),
+    pause: () => window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.pause),
+    resume: () => window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.resume),
+    complete: () => window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.complete),
+    abandon: () => window.schols.invoke<ActiveWork>(IPC_CHANNELS.activeWork.abandon)
   },
   analytics: {
     dashboard: () => window.schols.invoke<DashboardSummary>(IPC_CHANNELS.analytics.dashboard),
-    progress: () => window.schols.invoke(IPC_CHANNELS.analytics.progress)
+    progress: () => window.schols.invoke<AnalyticsSnapshot>(IPC_CHANNELS.analytics.progress)
   },
   backup: {
     createSnapshot: (reason?: string) => window.schols.invoke(IPC_CHANNELS.backup.createSnapshot, { reason }),

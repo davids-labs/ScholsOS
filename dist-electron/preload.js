@@ -21,6 +21,16 @@ var IPC_CHANNELS = {
     update: "entities.update",
     archive: "entities.archive"
   },
+  vault: {
+    subjects: "vault.subjects",
+    papers: "vault.papers",
+    paperTree: "vault.paperTree",
+    topics: "vault.topics",
+    topicDetail: "vault.topicDetail",
+    questionDetail: "vault.questionDetail",
+    similarQuestions: "vault.similarQuestions",
+    questionDrills: "vault.questionDrills"
+  },
   imports: {
     templates: "imports.templates",
     templateContent: "imports.templateContent",
@@ -39,12 +49,22 @@ var IPC_CHANNELS = {
   },
   attempts: {
     start: "attempts.start",
+    create: "attempts.create",
+    attachScreenshot: "attempts.attachScreenshot",
+    listForQuestion: "attempts.listForQuestion",
     mark: "attempts.mark",
     exportAiBundle: "attempts.exportAiBundle"
   },
   errors: {
+    tally: "errors.tally",
+    listTallies: "errors.listTallies",
+    listForQuestion: "errors.listForQuestion",
     resolve: "errors.resolve",
     reopen: "errors.reopen"
+  },
+  reattempts: {
+    list: "reattempts.list",
+    snooze: "reattempts.snooze"
   },
   drills: {
     queueDue: "drills.queueDue",
@@ -52,9 +72,26 @@ var IPC_CHANNELS = {
     morningKillTest: "drills.morningKillTest"
   },
   materials: {
+    listForContext: "materials.listForContext",
+    readDataUrl: "materials.readDataUrl",
     chooseAndImport: "materials.chooseAndImport",
     attachClipboardImage: "materials.attachClipboardImage",
-    readAttachmentDataUrl: "materials.readAttachmentDataUrl"
+    readAttachmentDataUrl: "materials.readAttachmentDataUrl",
+    link: "materials.link"
+  },
+  plan: {
+    listBlocks: "plan.listBlocks",
+    createBlock: "plan.createBlock",
+    updateBlock: "plan.updateBlock",
+    deleteBlock: "plan.deleteBlock"
+  },
+  activeWork: {
+    get: "activeWork.get",
+    startQuestion: "activeWork.startQuestion",
+    pause: "activeWork.pause",
+    resume: "activeWork.resume",
+    complete: "activeWork.complete",
+    abandon: "activeWork.abandon"
   },
   analytics: {
     dashboard: "analytics.dashboard",
