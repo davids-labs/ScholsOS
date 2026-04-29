@@ -1,0 +1,887 @@
+## Bottom Line
+
+**This works extremely well for a Schols app**, but only if you treat your ROI/Rote table as a **priority engine**, not as gospel.
+
+The system you’re building is basically:
+
+> **Linear for academic war.**
+
+Linear is good because it gives you the exact mental model you need: **inbox, triage, issues, priorities, cycles, statuses, filtered views, command menu, activity logs, and next actions.**
+
+But Schols prep needs extra machinery Linear does not have:
+
+1. **Timed attempts**
+2. **Attempt marking**
+3. **Error recurrence tracking**
+4. **Topic decay**
+5. **Spaced reattempts**
+6. **Paper floor-risk tracking**
+7. **Exam simulation**
+8. **Rote-vs-insight prioritisation**
+
+Your ROI/Rote table is the missing strategic layer. It tells the app:
+
+> “What should I automate first, what should I deeply understand later, and what is likely to kill me under exam conditions?”
+
+That is exactly the right way to build this.
+
+---
+
+# 1. How Well This Fits Schols Specifically
+
+Schols is not normal exam prep. Trinity’s own Engineering handbook frames the Foundation Scholarship objective as identifying students who can demonstrate **exceptional knowledge and understanding**, and it says Engineering Scholarship questions are very challenging and can involve unfamiliar problems and lateral thinking. That matters because your app cannot just be a past-paper tracker. It has to distinguish between **mechanical mastery** and **insight-heavy problem solving**. ([Trinity College Dublin][1])
+
+Also, the official award threshold means your system has to protect the floor: **70%+ overall**, first-class marks in at least two papers for a three-paper course, and the remaining paper at **65%+ or above**. So the app’s real job is not “make your best paper amazing.” It is “stop any one paper from killing the award.” ([Trinity College Dublin][2])
+
+So yes: this app architecture is very Schols-compatible because it is built around:
+
+* **paper-level risk**
+* **topic-level ROI**
+* **rote automation**
+* **error debugging**
+* **timed execution**
+* **weakest-paper prioritisation**
+
+That is exactly what a Schols system should do.
+
+---
+
+# 2. The Big Upgrade: Add ROI and Rote Mark as First-Class Data
+
+Right now, your app spec has `roi_score`, `roteability_score`, `friction_score`, and `epi_score`. Good.
+
+But your new table is more precise. I would now make these fields mandatory on every **Topic Node**:
+
+```ts
+type TopicNode = {
+  id: string;
+  paperNumber: 1 | 2 | 3;
+  moduleCode?: string;
+  topicName: string;
+
+  roiBand: 'HIGH' | 'MED' | 'LOW';
+  roiScore: number;          // 0-100
+  roteMark: number;          // 0-100
+  insightDemand: number;     // 0-100, derived as 100 - roteMark
+  frictionScore: number;     // 0-100
+  examFrequency: number;     // number of appearances in past N years
+
+  priorityTier: 'TIER_1_AUTO' | 'TIER_2_CORE' | 'TIER_3_INSIGHT' | 'TIER_4_NICHE';
+  masteryStandard: 'five_second' | 'blank_page' | 'timed_question' | 'exam_simulation';
+
+  targetReps: number;
+  currentReps: number;
+  timedAttempts: number;
+  latestScorePercent?: number;
+  confidence: 1 | 2 | 3 | 4 | 5;
+
+  status: 'Locked' | 'Active' | 'Drill Ready' | 'Kill Ready' | 'Passed' | 'Decaying';
+};
+```
+
+The key field is:
+
+```ts
+insightDemand = 100 - roteMark;
+```
+
+Because the app needs to know the difference between:
+
+* **“Do 40 reps until automatic”**
+* and
+* **“Do fewer reps, but spend longer on first-principles reasoning.”**
+
+---
+
+# 3. The App Should Split Topics into Four Study Modes
+
+Your table gives you the perfect classification system.
+
+## Tier 1 — Automation Topics
+
+**Rote Mark: 85-100**
+
+Examples:
+
+* Vibrations
+* Mohr’s Circle
+* Integration by substitution/parts
+* ODEs
+* Laplace transforms
+* Gaussian elimination
+* Thevenin/Norton
+* KVL/KCL
+* Rankine/Brayton cycles
+* Euler-Bernoulli bending
+
+These should be treated like **gym reps**.
+
+The app should schedule:
+
+* high-volume drills,
+* timed reps,
+* flash recall,
+* derivation reconstruction,
+* speed targets,
+* automatic reattempts.
+
+These are the topics where your app can genuinely create a frightening advantage.
+
+**App mode:** `Drill Engine`
+
+**Success standard:** fast, clean, boring, automatic.
+
+---
+
+## Tier 2 — Core Setup Topics
+
+**Rote Mark: 55-80**
+
+Examples:
+
+* Dynamics: Newton-Euler / Work-Energy
+* Statics: Method of Joints and Sections
+* Vector calculus
+* Fluids: Darcy-Weisbach
+* Bernoulli
+* AC phasors
+* ADC logic
+
+These are not fully automatic, but they have repeatable setup patterns.
+
+The app should schedule:
+
+* archetype recognition,
+* setup drills,
+* diagram/FBD practice,
+* timed questions,
+* “choose the method” drills.
+
+**App mode:** `Setup Trainer`
+
+**Success standard:** you can identify the correct method quickly.
+
+---
+
+## Tier 3 — Schols Twist Topics
+
+**Rote Mark: 30-55**
+
+Examples:
+
+* FBDs
+* Momentum control volumes
+* uncertainty/error explanation
+* phasor-heavy AC problems
+* Paper 3 instrumentation logic
+
+These are dangerous because the formulas are simple but the setup is where you die.
+
+The app should not treat these as normal flashcards.
+
+It should schedule:
+
+* slow first-principles attempts,
+* diagram comparison,
+* “what is the system?” prompts,
+* error-ledger review,
+* unseen variants,
+* examiner-trick notes.
+
+**App mode:** `First-Principles Arena`
+
+**Success standard:** you can survive unfamiliar geometry or wording.
+
+---
+
+## Tier 4 — Lateral / Puzzle Topics
+
+**Rote Mark: 0-30**
+
+Examples:
+
+* CS general problem solving
+* logic games
+* combinational system design
+* weird FBD variants
+* optics/atomic conceptual questions
+
+These cannot be “automated” directly.
+
+But the app can still help by tracking:
+
+* patterns,
+* templates,
+* failed approaches,
+* reusable structures,
+* pseudocode skeletons,
+* “first 5 minutes” protocols.
+
+**App mode:** `Insight Lab`
+
+**Success standard:** you have a reliable opening strategy even when the problem is new.
+
+---
+
+# 4. The 2300-Hour Plan: Works, But Needs Different Hour Types
+
+**2300 hours is not one type of work.**
+
+If the app just logs “hours studied,” it will lie to you. You need to split the 2300 hours into categories.
+
+A good breakdown would be:
+
+| Work Type                    |                      Purpose | Approx Share |
+| ---------------------------- | ---------------------------: | -----------: |
+| **Timed attempts**           |      Actual exam performance |       30-35% |
+| **Marking + error logging**  |           Find failure modes |       15-20% |
+| **Rote drills**              |    Automate high-rote topics |       20-25% |
+| **Founding docs / learning** |          Build understanding |       10-15% |
+| **Full simulations**         | Exam endurance and selection |        5-10% |
+| **Weekly audits / planning** |              Adjust strategy |         3-5% |
+
+So for **2300 hours**, roughly:
+
+```text
+Timed attempts:        700-800 h
+Marking/error review:  350-450 h
+Rote drills:           450-575 h
+Learning/founding:     250-350 h
+Full simulations:      150-200 h
+Audits/admin:           75-125 h
+```
+
+That is a real Schols machine.
+
+But if the 2300 hours become:
+
+```text
+1200 h reading
+600 h app tweaking
+300 h watching explanations
+200 h planning
+```
+
+then it fails.
+
+The app should therefore track **productive output**, not just hours.
+
+---
+
+# 5. Your ROI/Rote Table Should Drive the Daily Scheduler
+
+The scheduler should not ask:
+
+> “What do you feel like studying?”
+
+It should compute:
+
+```text
+Task Priority =
+Paper Floor Risk
++ Topic ROI
++ Rote Mark Strategy
++ Open Error Severity
++ Due Reattempts
++ Decay Risk
++ Upcoming Cycle Goal
+```
+
+A simplified version:
+
+```ts
+taskScore =
+  paperFloorRisk * 2.5 +
+  roiScore * 1.5 +
+  unresolvedErrorSeverity * 2.0 +
+  dueReattemptUrgency * 1.8 +
+  decayRisk * 1.2 +
+  speedRisk * 1.0 +
+  roteMarkStrategyBonus -
+  masteredPenalty;
+```
+
+But here is the important twist:
+
+**High Rote Mark does not always mean highest priority.**
+
+It means the app should choose the **right kind of work**.
+
+Example:
+
+```text
+Vibrations
+ROI: HIGH
+Rote: 100
+Action: Drill until automatic
+```
+
+```text
+CS Logic Games
+ROI: HIGH
+Rote: 15
+Action: Pattern library + slow first-principles attempts
+```
+
+Both are high ROI. But they need completely different workflows.
+
+---
+
+# 6. What This Means for the App Modules
+
+Your current app spec is strong. With this ROI/Rote data, I would upgrade it like this.
+
+## Module 1 — Topic Node Matrix
+
+Add these columns:
+
+```text
+ROI Band
+Rote Mark
+Insight Demand
+Exam Frequency
+Priority Tier
+Mastery Standard
+Target Rep Type
+```
+
+Example:
+
+```text
+Mohr’s Circle
+Paper: 2
+ROI: HIGH
+Rote Mark: 98
+Priority Tier: TIER_1_AUTO
+Mastery Standard: timed_question
+Target: 50 reps + 5 clean timed attempts
+```
+
+---
+
+## Module 2 — Rote Automation Engine
+
+For topics with **Rote Mark > 85**, the app should create repeatable drill plans.
+
+Example for Mohr’s Circle:
+
+```text
+Drill Set:
+1. Identify sigma_x, sigma_y, tau_xy
+2. Compute centre
+3. Compute radius
+4. Extract principal stresses
+5. Extract max shear stress
+6. Draw circle
+7. State final answer with units
+```
+
+Every drill gets:
+
+* target time,
+* actual time,
+* score,
+* error flags,
+* next due date.
+
+---
+
+## Module 3 — Insight Lab
+
+For topics with **Rote Mark < 40**, the app should not demand hundreds of blind reps.
+
+Instead, it should ask:
+
+```text
+What is the system?
+What are the constraints?
+What is conserved?
+What is the unknown?
+What is the first equation?
+What is the simplest representation?
+```
+
+For CS logic games, the app should store reusable structures:
+
+* grid traversal,
+* recursion,
+* backtracking,
+* frequency counting,
+* adjacency lists,
+* class skeletons,
+* input parsing,
+* state update logic.
+
+---
+
+## Module 4 — Paper Floor Monitor
+
+Because the official Schols criteria punish weak papers, the app needs a floor monitor. ([Trinity College Dublin][2])
+
+It should show:
+
+```text
+Paper 1 estimated: 63%
+Paper 2 estimated: 68%
+Paper 3 estimated: 47%
+
+Current award killer: Paper 3
+```
+
+Then it should bias My Day toward Paper 3 until the floor rises.
+
+---
+
+## Module 5 — Rote-to-Insight Ratio Dashboard
+
+This is crucial.
+
+If you only do high-rote topics, you may become fast but brittle.
+
+If you only do insight-heavy topics, you may become deep but slow.
+
+The app should show:
+
+```text
+This week:
+Rote automation: 62%
+Core setup: 24%
+Insight problems: 9%
+Exam simulation: 5%
+```
+
+For early prep, high rote is good.
+
+Near Schols, the ratio should shift toward:
+
+```text
+Rote maintenance: 30%
+Timed past papers: 40%
+Insight-heavy unseen problems: 20%
+Error repair: 10%
+```
+
+---
+
+# 7. The Main Strategic Danger in Your Statement
+
+You said:
+
+> “You can effectively automate your way to a Scholarship by targeting Rote Marks > 80.”
+
+That is **half true**.
+
+Better version:
+
+> You can automate enough of the paper that you buy time and mental bandwidth for the non-automatable parts.
+
+That distinction matters.
+
+High-rote topics can create your base score and speed advantage. But Schols will still test unfamiliar reasoning. The official Engineering handbook framing supports that: the questions are challenging and can require exceptional understanding, not just procedure. ([Trinity College Dublin][1])
+
+So the app should not be built around:
+
+```text
+Automate everything.
+```
+
+It should be built around:
+
+```text
+Automate the automatable.
+Debug the repeatable errors.
+Preserve energy for insight.
+Train unfamiliar problem entry.
+Protect the paper floor.
+```
+
+That is the winning structure.
+
+---
+
+# 8. How I Would Encode Your Table into the App
+
+Add a `topic_strategy` field.
+
+```ts
+function getTopicStrategy(roteMark: number, roiBand: string) {
+  if (roteMark >= 85) return 'AUTOMATE';
+  if (roteMark >= 60) return 'SETUP_TRAINING';
+  if (roteMark >= 35) return 'FIRST_PRINCIPLES';
+  return 'INSIGHT_LAB';
+}
+```
+
+Then each strategy changes what the app recommends.
+
+## AUTOMATE
+
+For `roteMark >= 85`:
+
+```text
+Recommended:
+- flash drills
+- formula recall
+- timed reps
+- derivation reconstruction
+- speed benchmark
+- 5-second recall
+```
+
+## SETUP_TRAINING
+
+For `roteMark 60-84`:
+
+```text
+Recommended:
+- classify question type
+- choose method
+- setup equations
+- diagram/FBD sketch
+- timed medium problems
+```
+
+## FIRST_PRINCIPLES
+
+For `roteMark 35-59`:
+
+```text
+Recommended:
+- slow setup attempts
+- explain assumptions
+- compare solution methods
+- log geometric/physical traps
+- reattempt variants
+```
+
+## INSIGHT_LAB
+
+For `roteMark < 35`:
+
+```text
+Recommended:
+- opening strategy drills
+- pattern library
+- pseudocode/class skeletons
+- post-mortem writeups
+- unseen problem exposure
+```
+
+This is a very good feature because it stops the app from treating every topic the same.
+
+---
+
+# 9. How the App Should Use This During a 12-Hour Day
+
+A proper Schols day should not be 12 hours of random grinding.
+
+It should look like this:
+
+## Morning — Rote Automation
+
+High-speed, high-reward topics.
+
+Examples:
+
+* ODEs
+* Laplace
+* Gaussian elimination
+* KVL/KCL
+* Mohr’s Circle
+* Vibrations
+
+App says:
+
+```text
+Morning Block:
+Rote Engine
+Target: 90 minutes
+Output:
+- 20 ODE classifications
+- 5 Laplace inversions
+- 3 Mohr’s Circle reps
+```
+
+This builds dopamine and momentum.
+
+---
+
+## Midday — Hard Timed Attempts
+
+Peak energy goes to real questions.
+
+Examples:
+
+* Paper 3 circuits
+* Paper 2 mechanics
+* Paper 1 mixed maths/CS
+
+App says:
+
+```text
+Kill-Zone Block:
+Attempt 2021 Paper 3 Q2 under 26 minutes.
+No notes.
+Upload attempt.
+Mark immediately.
+```
+
+This is where the real Schols score is built.
+
+---
+
+## Afternoon — Error Repair
+
+The app pulls from the Error Ledger.
+
+Example:
+
+```text
+Top recurring error:
+Circuit simplification before Thevenin voltage.
+
+Repair:
+Do 3 reduced circuit drills.
+Then reattempt one related question.
+```
+
+This is the biggest thing most students do not do. They “revise topics.” You will debug exact failure modes.
+
+---
+
+## Evening — Insight Lab / CS / Weird Problems
+
+Lower pressure, but conceptually useful.
+
+Examples:
+
+* CS logic games
+* FBD weird geometry
+* momentum control volumes
+* system logic
+
+App says:
+
+```text
+Insight Lab:
+Do one unfamiliar CS/state-machine problem.
+Goal is not perfect score.
+Goal is to write the first 5-minute attack protocol.
+```
+
+That is how you train lateral topics without pretending they are rote.
+
+---
+
+# 10. How Well This Works with 2300 Hours
+
+It works **very well** if your app enforces different hour qualities.
+
+The app should classify every logged minute as one of these:
+
+```text
+Rote Drill
+Timed Attempt
+Marking
+Error Repair
+Founding Doc
+Insight Lab
+Exam Simulation
+Admin
+Break
+```
+
+Then the app should punish “admin creep.”
+
+If your week looks like this:
+
+```text
+Rote Drill: 18 h
+Timed Attempts: 22 h
+Marking/Error Repair: 12 h
+Insight Lab: 6 h
+Founding Docs: 5 h
+Admin: 2 h
+```
+
+Excellent.
+
+If your week looks like this:
+
+```text
+Founding Docs: 25 h
+Admin: 12 h
+Analytics tweaking: 8 h
+Timed Attempts: 4 h
+Marking: 1 h
+```
+
+Terrible.
+
+The app should tell you that bluntly.
+
+---
+
+# 11. What I Would Change in the Spec Immediately
+
+Add these documents/modules to the coding-agent pack:
+
+## A. `topic_strategy_engine.md`
+
+Defines how ROI/Rote determines study mode.
+
+## B. `rote_automation_workflow.md`
+
+Defines how high-rote topics become drills.
+
+## C. `insight_lab_workflow.md`
+
+Defines how low-rote topics are trained.
+
+## D. `paper_floor_risk_model.md`
+
+Defines how the app estimates risk against the 65% floor.
+
+## E. `2300_hour_output_model.md`
+
+Defines how hours are categorized and weighted.
+
+## F. `study_quality_scoring.md`
+
+Prevents fake progress.
+
+Example scoring:
+
+```text
+1 hour timed attempt = 1.0 quality hour
+1 hour marking/error repair = 0.9 quality hour
+1 hour rote drill = 0.8 quality hour
+1 hour founding doc = 0.5 quality hour
+1 hour admin = 0.2 quality hour
+```
+
+Not all hours are equal.
+
+---
+
+# 12. Confidence Rating
+
+## The app idea: **9/10**
+
+Very strong. Linear-inspired workflow is exactly right for turning Schols into an execution queue.
+
+## The ROI/Rote model: **8/10**
+
+Very useful, but must be calibrated with your actual attempts. Do not trust the numbers blindly.
+
+## The 2300-hour plan: **7/10**
+
+Powerful but dangerous. It can either become elite preparation or burnout/planning theatre. The app must track output quality.
+
+## The combined system: **9/10 if MVP stays narrow**
+
+The winning version is not the most beautiful version.
+
+The winning version is:
+
+```text
+Question bank
++ timed attempts
++ marking
++ error ledger
++ reattempt queue
++ topic ROI/Rote strategy
++ paper floor monitor
+```
+
+Build that first. Everything else is decoration.
+
+---
+
+# Final Verdict
+
+This is a **serious Schols app concept**, not just a productivity app.
+
+The ROI/Rote table makes the whole system much smarter because it lets the app decide whether a topic should be:
+
+```text
+automated,
+setup-trained,
+first-principles trained,
+or insight-lab trained.
+```
+
+That is exactly how you turn 2300 hours from “big grind number” into a structured campaign.
+
+The one rule:
+
+> **Do not let the app reward planning more than attempts.**
+
+The app should worship three things:
+
+```text
+Timed attempts.
+Marked attempts.
+Resolved errors.
+```
+
+Everything else serves those.
+
+---
+
+## Anki Flashcards
+
+```latex
+Front:
+What is the main purpose of using ROI and Rote Mark in Schols OS?
+
+Back:
+ROI decides how important a topic is.
+
+Rote Mark decides how the topic should be trained.
+
+High ROI + high Rote Mark:
+\[
+\text{automate with drills}
+\]
+
+High ROI + low Rote Mark:
+\[
+\text{train with first-principles attempts and post-mortems}
+\]
+```
+
+```latex
+Front:
+What is the danger of saying "I can automate my way to Schols"?
+
+Back:
+The better version is:
+
+\[
+\text{Automate the automatable so that mental bandwidth is preserved for insight-heavy problems.}
+\]
+
+High-rote topics create speed and baseline marks, but Schols still tests unfamiliar reasoning.
+```
+
+```latex
+Front:
+What are the three outputs Schols OS should reward most?
+
+Back:
+\[
+1.\ \text{Timed attempts}
+\]
+\[
+2.\ \text{Marked attempts}
+\]
+\[
+3.\ \text{Resolved errors}
+\]
+
+Hours studied are secondary unless they produce measurable exam-readiness.
+```
+
+[1]: https://www.tcd.ie/media/tcd/engineering/pdfs/resources/SF---HANDBOOK---25.26-ver5.pdf?utm_source=chatgpt.com "Senior Freshman Course Year Handbook 2025/26"
+[2]: https://www.tcd.ie/academicregistry/exams/scholarship/faq/?utm_source=chatgpt.com "Examinations & Assessment - Academic Registry"

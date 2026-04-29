@@ -1,0 +1,268 @@
+import crypto from 'crypto'
+import fs from 'fs'
+import path from 'path'
+import { BrowserWindow, IpcMain, dialog, shell, clipboard } from 'electron'
+import { IPC_CHANNELS } from '../../shared/ipc'
+import { EntityTable, ImportEntity } from '../../shared/types'
+import {
+  TEMPLATE_FILES,
+  archiveEntity,
+  completeSession,
+  completeSubtask,
+  configureRemote,
+  createDefaultWorkspace,
+  createEntity,
+  createSnapshot,
+  dashboardSummary,
+  emergencyUnlock,
+  exportAiBundle,
+  exportFull,
+  getEntity,
+  getWorkspace,
+  healthCheck,
+  importAiFeedback,
+  importCsv,
+  importFull,
+  listEntities,
+  logFocusEvent,
+  markAttempt,
+  morningKillTest,
+  pauseSession,
+  previewCsv,
+  progressAnalytics,
+  queueDueDrills,
+  reopenError,
+  replayEvents,
+  resolveError,
+  resumeSession,
+  runSync,
+  setWorkspacePath,
+  startAttempt,
+  startSession,
+  submitDrillResult,
+  syncStatus,
+  updateEntity
+} from '../db'
+
+type RequestPayload = Record<string, any>
+
+export function registerIpcHandlers(ipcMain: IpcMain) {
+  ipcMain.handle(IPC_CHANNELS.app.healthCheck, async () => {
+    return { ok: true, ts: Date.now(), db: await healthCheck() }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.workspace.get, async () => getWorkspace())
+  ipcMain.handle(IPC_CHANNELS.workspace.createDefault, async () => createDefaultWorkspace())
+  ipcMain.handle(IPC_CHANNELS.workspace.setPath, async (_evt, payload: { path: string }) =>
+    setWorkspacePath(payload.path)
+  )
+  ipcMain.handle(IPC_CHANNELS.workspace.reveal, async () => {
+    await shell.openPath(getWorkspace().path)
+    return { ok: true }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.entities.list, async (_evt, payload: { table: EntityTable; filters?: RequestPayload }) =>
+    listEntities(payload.table, payload.filters)
+  )
+  ipcMain.handle(IPC_CHANNELS.entities.get, async (_evt, payload: { table: EntityTable; id: string }) =>
+    getEntity(payload.table, payload.id)
+  )
+  ipcMain.handle(IPC_CHANNELS.entities.create, async (_evt, payload: { table: EntityTable; data: RequestPayload }) =>
+    createEntity(payload.table, payload.data)
+  )
+  ipcMain.handle(IPC_CHANNELS.entities.update, async (_evt, payload: { table: EntityTable; id: string; patch: RequestPayload }) =>
+    updateEntity(payload.table, payload.id, payload.patch)
+  )
+  ipcMain.handle(IPC_CHANNELS.entities.archive, async (_evt, payload: { table: EntityTable; id: string }) =>
+    archiveEntity(payload.table, payload.id)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.imports.templates, async () =>
+    Object.keys(TEMPLATE_FILES).map((name) => ({
+      name,
+      type: name.endsWith('.json') ? 'json' : name.endsWith('.md') ? 'markdown' : 'csv'
+    }))
+  )
+  ipcMain.handle(IPC_CHANNELS.imports.templateContent, async (_evt, payload: { name: string }) => {
+    const content = TEMPLATE_FILES[payload.name]
+    if (!content) throw new Error(`Unknown template ${payload.name}`)
+    return { name: payload.name, content }
+  })
+  ipcMain.handle(IPC_CHANNELS.imports.previewCsv, async (_evt, payload: { entity: ImportEntity; csvText: string }) =>
+    previewCsv(payload.entity, payload.csvText)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.imports.importCsv,
+    async (_evt, payload: { entity: ImportEntity; csvText: string; conflict?: 'skip' | 'update' | 'duplicate' }) =>
+      importCsv(payload.entity, payload.csvText, payload.conflict)
+  )
+  ipcMain.handle(
+    IPC_CHANNELS.imports.chooseCsvAndImport,
+    async (_evt, payload: { entity: ImportEntity; conflict?: 'skip' | 'update' | 'duplicate' }) => {
+      const result = await dialog.showOpenDialog({
+        title: `Import ${payload.entity} CSV`,
+        filters: [{ name: 'CSV', extensions: ['csv'] }],
+        properties: ['openFile']
+      })
+      if (result.canceled || !result.filePaths[0]) return { canceled: true }
+      const csvText = fs.readFileSync(result.filePaths[0], 'utf8')
+      return importCsv(payload.entity, csvText, payload.conflict)
+    }
+  )
+  ipcMain.handle(IPC_CHANNELS.imports.importAiFeedback, async (_evt, payload: { jsonText: string }) =>
+    importAiFeedback(payload.jsonText)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.sessions.start, async (_evt, payload: RequestPayload) => startSession(payload))
+  ipcMain.handle(IPC_CHANNELS.sessions.pause, async (_evt, payload: { id: string }) => pauseSession(payload.id))
+  ipcMain.handle(IPC_CHANNELS.sessions.resume, async (_evt, payload: { id: string }) => resumeSession(payload.id))
+  ipcMain.handle(IPC_CHANNELS.sessions.completeSubtask, async (_evt, payload: { id: string; actualSeconds?: number }) =>
+    completeSubtask(payload.id, payload.actualSeconds)
+  )
+  ipcMain.handle(IPC_CHANNELS.sessions.complete, async (_evt, payload: { id: string; summary?: string }) =>
+    completeSession(payload.id, payload.summary)
+  )
+  ipcMain.handle(IPC_CHANNELS.sessions.abandon, async (_evt, payload: { id: string; reason?: string }) =>
+    updateEntity('sessions', payload.id, { status: 'abandoned', summary: payload.reason })
+  )
+
+  ipcMain.handle(IPC_CHANNELS.attempts.start, async (_evt, payload: RequestPayload) => startAttempt(payload))
+  ipcMain.handle(IPC_CHANNELS.attempts.mark, async (_evt, payload: { id: string; patch: RequestPayload }) =>
+    markAttempt(payload.id, payload.patch)
+  )
+  ipcMain.handle(IPC_CHANNELS.attempts.exportAiBundle, async (_evt, payload: { id: string }) =>
+    exportAiBundle(payload.id)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.errors.resolve, async (_evt, payload: { id: string; resolutionAttemptId?: string }) =>
+    resolveError(payload.id, payload.resolutionAttemptId)
+  )
+  ipcMain.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload: { id: string }) => reopenError(payload.id))
+
+  ipcMain.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload: { limit?: number }) => queueDueDrills(payload?.limit))
+  ipcMain.handle(
+    IPC_CHANNELS.drills.submitResult,
+    async (_evt, payload: { id: string; result: 'pass' | 'fail' | 'shaky'; durationSeconds?: number }) =>
+      submitDrillResult(payload.id, payload.result, payload.durationSeconds)
+  )
+  ipcMain.handle(IPC_CHANNELS.drills.morningKillTest, async () => morningKillTest())
+
+  ipcMain.handle(IPC_CHANNELS.materials.chooseAndImport, async (_evt, payload: { linkedType?: string; linkedId?: string }) => {
+    const result = await dialog.showOpenDialog({
+      title: 'Import materials',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Study files', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'md', 'txt', 'csv', 'json'] },
+        { name: 'All files', extensions: ['*'] }
+      ]
+    })
+    if (result.canceled) return []
+    const workspace = getWorkspace()
+    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType, payload.linkedId))
+  })
+  ipcMain.handle(
+    IPC_CHANNELS.materials.attachClipboardImage,
+    async (_evt, payload: { dataUrl: string; linkedType: string; linkedId: string }) => {
+      const [, base64] = payload.dataUrl.split(',')
+      const buffer = Buffer.from(base64, 'base64')
+      const hash = crypto.createHash('sha256').update(buffer).digest('hex')
+      const workspace = getWorkspace()
+      const storedPath = path.join('materials', 'screenshots', `${hash}.png`)
+      const fullPath = path.join(workspace.path, storedPath)
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true })
+      fs.writeFileSync(fullPath, buffer)
+      return createEntity('resource_attachments', {
+        original_filename: `${hash}.png`,
+        stored_path: storedPath,
+        file_path: storedPath,
+        mime_type: 'image/png',
+        hash,
+        size_bytes: buffer.length,
+        linked_entity_type: payload.linkedType,
+        linked_entity_id: payload.linkedId,
+        title: 'Clipboard screenshot'
+      })
+    }
+  )
+
+  ipcMain.handle(IPC_CHANNELS.analytics.dashboard, async () => dashboardSummary())
+  ipcMain.handle(IPC_CHANNELS.analytics.progress, async () => progressAnalytics())
+
+  ipcMain.handle(IPC_CHANNELS.backup.createSnapshot, async (_evt, payload: { reason?: string }) =>
+    createSnapshot(payload?.reason ?? 'manual')
+  )
+  ipcMain.handle(IPC_CHANNELS.backup.exportFull, async () => exportFull())
+  ipcMain.handle(IPC_CHANNELS.backup.importFull, async (_evt, payload: { jsonText: string }) =>
+    importFull(payload.jsonText)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.sync.status, async () => syncStatus())
+  ipcMain.handle(IPC_CHANNELS.sync.configureRemote, async (_evt, payload: { remote: string }) =>
+    configureRemote(payload.remote)
+  )
+  ipcMain.handle(IPC_CHANNELS.sync.run, async () => runSync())
+  ipcMain.handle(IPC_CHANNELS.sync.replayEvents, async () => replayEvents())
+  ipcMain.handle(IPC_CHANNELS.tools.copyToClipboard, async (_evt, payload: { text: string }) => {
+    try {
+      clipboard.writeText(payload?.text ?? '')
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.settings.list, async () => ({
+    workspace: getWorkspace(),
+    sync: syncStatus()
+  }))
+  ipcMain.handle(IPC_CHANNELS.settings.set, async (_evt, payload: { key: string; value: unknown }) =>
+    createEntity('sync_events', {
+      event_type: 'setting_set',
+      status: 'ok',
+      title: `Setting ${payload.key}`,
+      details_json: JSON.stringify(payload)
+    })
+  )
+
+  ipcMain.handle(IPC_CHANNELS.focus.logEvent, async (_evt, payload: RequestPayload) => logFocusEvent(payload))
+  ipcMain.handle(IPC_CHANNELS.focus.emergencyUnlock, async (_evt, payload: RequestPayload) =>
+    emergencyUnlock(payload)
+  )
+}
+
+function importMaterialFile(filePath: string, workspacePath: string, linkedType?: string, linkedId?: string) {
+  const buffer = fs.readFileSync(filePath)
+  const hash = crypto.createHash('sha256').update(buffer).digest('hex')
+  const ext = path.extname(filePath).toLowerCase()
+  const bucket = ext === '.pdf' ? 'papers' : ['.png', '.jpg', '.jpeg'].includes(ext) ? 'screenshots' : 'ai_outputs'
+  const storedPath = path.join('materials', bucket, `${hash}${ext}`)
+  const targetPath = path.join(workspacePath, storedPath)
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true })
+  if (!fs.existsSync(targetPath)) fs.copyFileSync(filePath, targetPath)
+  return createEntity('resource_attachments', {
+    original_filename: path.basename(filePath),
+    stored_path: storedPath,
+    file_path: storedPath,
+    mime_type: mimeType(ext),
+    hash,
+    size_bytes: buffer.length,
+    linked_entity_type: linkedType ?? null,
+    linked_entity_id: linkedId ?? null,
+    title: path.basename(filePath)
+  })
+}
+
+function mimeType(ext: string) {
+  if (ext === '.pdf') return 'application/pdf'
+  if (ext === '.png') return 'image/png'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.md') return 'text/markdown'
+  if (ext === '.txt') return 'text/plain'
+  if (ext === '.csv') return 'text/csv'
+  if (ext === '.json') return 'application/json'
+  return 'application/octet-stream'
+}
+
+export function broadcastFocusEvent(win: BrowserWindow, eventType: 'blur' | 'focus') {
+  win.webContents.send('focus-event', eventType)
+}

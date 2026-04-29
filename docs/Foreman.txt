@@ -1,0 +1,1107 @@
+Yes. **You absolutely want a Foreman / Lead Context document.**
+
+Your current docs are the **constitution + spec + architecture + workflows**. They explain *what the product is*. But when you unleash multiple agents, you need one document that explains:
+
+> **Who is in charge, what order work happens in, what each agent is allowed to touch, what counts as done, and how agents hand work to each other without corrupting the build.**
+
+That is the missing “lead document.”
+
+Your current build docs already say agents must follow the milestone sequence and not skip ahead. Milestone 1 is Foundation, then Core Execution, then Study Data, then Review Intelligence, then Drills, Materials, Progress/Backup, and Polish.  Your coding-agent pack also warns that the main risk is overbuilding, and that the app must create reps rather than become a procrastination project.  So the Foreman document should not add new features. It should control execution.
+
+---
+
+# **The document you need: `00_FOREMAN.md`**
+
+This should sit **above all other docs**.
+
+Your document stack becomes:
+
+```text
+00_FOREMAN.md
+01_BACKGROUND.md
+02_CONSTITUTION.md
+03_SPEC.md
+04_DATA_ARCHITECTURE.md
+05_BUILD_AND_WORKFLOWS.md
+06_CODING_AGENT_PACK.md
+07_TAGGING_SYSTEM.md
+08_EXTRA_FEATURES.md
+```
+
+The agent should read `00_FOREMAN.md` first, then only the exact supporting docs needed for its task.
+
+---
+
+# **What the Foreman document does**
+
+## **1. It prevents agent chaos**
+
+Without a foreman document, five coding agents will do five dangerous things:
+
+* build different interpretations of the same feature,
+* edit the same files at the same time,
+* skip the boring database layer and jump to shiny UI,
+* create incompatible types/services/routes,
+* overbuild Phase 3 features before the MVP loop works.
+
+Your own docs already define the core MVP loop as:
+
+```text
+Import question
+-> tag question
+-> start timed attempt
+-> track subtasks
+-> submit attempt
+-> mark attempt
+-> log errors
+-> show reattempt due on dashboard
+```
+
+That exact loop appears in your coding-agent pack as the core loop that must work. 
+
+The Foreman doc makes that loop the law.
+
+---
+
+## **2. It gives each agent a role**
+
+You do not want “five generalist agents all touching everything.”
+
+You want:
+
+```text
+Foreman Agent
+Architect Agent
+Database Agent
+Backend/IPC Agent
+Frontend Agent
+QA Agent
+Seed/Data Agent
+Polish Agent
+```
+
+But the **Foreman Agent** is the only one allowed to decide sequencing.
+
+---
+
+## **3. It makes handoffs clean**
+
+Every agent should finish with the same handoff format:
+
+```text
+Task completed:
+Files changed:
+Database changes:
+IPC/API changes:
+Tests run:
+Known issues:
+Next recommended task:
+Do not forget:
+```
+
+That way, the next agent does not need to re-discover the project from scratch.
+
+---
+
+# **Paste-ready `00_FOREMAN.md`**
+
+Use this.
+
+````markdown
+# Schols OS / The Ghost
+## 00_FOREMAN.md — Agent Control, Context, and Build Governance
+
+**Version:** 1.0  
+**Status:** Supreme Build-Control Document  
+**Purpose:** Coordinate multiple coding agents building Schols OS without overbuilding, duplicating work, corrupting architecture, or drifting away from the MVP.
+
+---
+
+# 0. Read This First
+
+You are building **Schols OS / The Ghost**, a local-first Electron study operating system for high-stakes Trinity Engineering Schols preparation.
+
+This app is not a notes app, not a general productivity app, not an AI chatbot, and not a pretty dashboard.
+
+It is a **question-attempt-error-reattempt machine**.
+
+The app must answer one question every time it opens:
+
+> What exact action should the user do next to increase the probability of clearing Schols?
+
+The product exists to create evidence:
+
+- timed attempts completed,
+- marked attempts completed,
+- errors logged,
+- errors resolved,
+- weak papers improved,
+- reattempts scheduled,
+- daily study execution made obvious.
+
+If a feature does not help this loop, do not build it yet.
+
+---
+
+# 1. Source-of-Truth Document Order
+
+Read documents in this order:
+
+1. `00_FOREMAN.md`
+2. `01_BACKGROUND.md`
+3. `02_CONSTITUTION.md`
+4. `03_SPEC.md`
+5. `04_DATA_ARCHITECTURE.md`
+6. `05_BUILD_AND_WORKFLOWS.md`
+7. `schols_os_coding_agent_behavior_workflow_pack.md`
+8. `Tagging System Schols.txt`
+9. `Extra Features Schols App.txt`
+
+When documents conflict, priority is:
+
+1. `00_FOREMAN.md`
+2. Constitution
+3. Data Architecture
+4. Build Plan
+5. Functional Spec
+6. Extra Features
+
+Extra Features are not automatically approved for MVP. They are candidate features only.
+
+---
+
+# 2. Absolute Product Laws
+
+## Law 1 — Build the MVP loop first
+
+The first working version must complete this loop:
+
+```text
+Import question
+-> tag question
+-> start timed attempt
+-> track subtasks
+-> submit/record attempt
+-> mark attempt
+-> log errors
+-> schedule reattempt
+-> show reattempt due on dashboard
+-> export backup
+````
+
+Until this full loop works, do not build advanced features.
+
+---
+
+## Law 2 — No AI inside the app
+
+The app must not call AI APIs.
+
+Allowed:
+
+* export AI handoff bundle,
+* copy prompt to clipboard,
+* paste AI feedback manually,
+* store external AI-generated notes as materials.
+
+Forbidden:
+
+* embedded AI chat,
+* OpenAI/Claude/Gemini API calls,
+* automatic AI marking,
+* cloud inference,
+* hidden network calls.
+
+---
+
+## Law 3 — Local-first always
+
+The app must work offline.
+
+The source of truth is:
+
+* local SQLite database,
+* local workspace folder,
+* local material files,
+* JSON backups.
+
+No core workflow may require internet access.
+
+---
+
+## Law 4 — No milestone skipping
+
+Follow the milestone sequence.
+
+Do not build Phase 5 before Phase 2 works.
+
+Do not polish before the data model works.
+
+Do not build analytics before attempts and errors exist.
+
+---
+
+## Law 5 — Attempts and errors matter more than dashboards
+
+The app should reward:
+
+* attempts,
+* marked attempts,
+* resolved errors,
+* reattempts,
+* full paper simulations,
+* drill completions.
+
+It should not reward passive note hoarding.
+
+---
+
+# 3. Build Milestone Order
+
+## Milestone 1 — Foundation
+
+Required:
+
+* Electron + React + TypeScript + Vite app shell.
+* Tailwind configured.
+* React Router configured.
+* Sidebar layout.
+* Main route outlet.
+* Settings screen.
+* Workspace folder creation/loading.
+* SQLite setup using main process only.
+* First migration runs on startup.
+* Typed IPC bridge.
+* Dark mode default.
+* App restarts and persists workspace settings.
+
+Exit criteria:
+
+* App opens.
+* User can select/create workspace.
+* SQLite database is created.
+* Primary routes are navigable.
+* Settings persist after restart.
+
+---
+
+## Milestone 2 — Core Objects
+
+Required:
+
+* Papers CRUD.
+* Questions CRUD.
+* Topic nodes CRUD.
+* Materials basic record CRUD.
+* Labels/tags basic support.
+* List/detail UI pattern.
+* Search/filter on major list screens.
+
+Exit criteria:
+
+* User can create a paper.
+* User can create/import questions.
+* User can tag questions.
+* User can open question detail.
+* User can link a question to paper and topic.
+
+---
+
+## Milestone 3 — Execution Loop
+
+Required:
+
+* Session creation.
+* Timer engine.
+* Subtasks.
+* Attempt logging.
+* Attempt review screen.
+* Marking fields.
+* Error logging.
+* Reattempt due date.
+* Dashboard next-action query.
+
+Exit criteria:
+
+* User can start a timed question attempt.
+* User can complete subtasks.
+* User can mark the attempt.
+* User can log an error.
+* Dashboard shows due reattempt/error.
+
+---
+
+## Milestone 4 — Imports and Backups
+
+Required:
+
+* CSV import for papers/questions/topics.
+* JSON backup export.
+* JSON restore/import.
+* Material file import into workspace.
+* Duplicate file detection by hash if feasible.
+* Pre-import backup.
+
+Exit criteria:
+
+* User can import 20 questions from CSV.
+* User can attach/import a PDF or screenshot.
+* User can export backup.
+* User can restart and recover data.
+
+---
+
+## Milestone 5 — Drills and Review
+
+Required:
+
+* Drill items.
+* Morning Kill Test.
+* Due drill queue.
+* Pass/fail grading.
+* Failed item rescheduling.
+* Error review queue.
+* Basic spaced repetition.
+
+Exit criteria:
+
+* User can complete a 5-item morning kill test.
+* Failed items return to queue.
+* Errors are reviewable and resolvable.
+
+---
+
+## Milestone 6 — Analytics and Polish
+
+Required:
+
+* Weakest paper card.
+* Coverage percentage.
+* Attempts this week.
+* Error analytics.
+* Basic streaks.
+* Keyboard shortcuts.
+* Command menu.
+* Empty states.
+* Performance pass.
+
+Exit criteria:
+
+* App is usable for a full study day.
+* Dashboard clearly says what to do next.
+* No core workflow feels blocked.
+
+---
+
+# 4. MVP Cutline
+
+Do not build these until the MVP loop works:
+
+* browser extension,
+* full Git sync automation,
+* mobile app,
+* advanced graph visualizer,
+* C++ compile runner,
+* audio recall,
+* complex gamification,
+* in-app OCR pipeline,
+* AI API integration,
+* advanced animations,
+* dependency graph,
+* complex achievement system,
+* full conflict-resolution UI.
+
+These may be Phase 2 or Phase 3 features.
+
+---
+
+# 5. Agent Roles
+
+## 5.1 Foreman Agent
+
+Purpose:
+
+* owns sequencing,
+* breaks work into tickets,
+* decides which agent gets which task,
+* reviews handoff notes,
+* prevents overbuilding,
+* protects architecture.
+
+The Foreman Agent does not write large features unless necessary.
+
+The Foreman Agent must produce:
+
+* task list,
+* current milestone,
+* blocked items,
+* next agent prompt,
+* acceptance checklist.
+
+---
+
+## 5.2 Architect Agent
+
+Purpose:
+
+* define folder structure,
+* define app architecture,
+* define service boundaries,
+* define IPC contract style,
+* ensure renderer/main separation.
+
+Allowed to modify:
+
+* architecture docs,
+* folder structure,
+* app shell,
+* type organization,
+* service conventions.
+
+Must not:
+
+* build random features,
+* bypass SQLite,
+* use localStorage/sessionStorage,
+* create network dependencies.
+
+---
+
+## 5.3 Database Agent
+
+Purpose:
+
+* create migrations,
+* define schema,
+* write repository functions,
+* enforce Zod validation,
+* seed data.
+
+Allowed to modify:
+
+* migration files,
+* database connection files,
+* schema files,
+* seed files,
+* repository layer.
+
+Must not:
+
+* create UI except minimal test screens,
+* change product scope,
+* use untyped `any` for database objects.
+
+---
+
+## 5.4 Backend/IPC Agent
+
+Purpose:
+
+* connect renderer to main process safely,
+* expose typed IPC methods,
+* implement service calls,
+* prevent renderer from touching SQLite directly.
+
+Allowed to modify:
+
+* Electron main process,
+* preload bridge,
+* IPC contracts,
+* service layer.
+
+Must not:
+
+* expose raw SQL to renderer,
+* return untyped responses,
+* perform network calls.
+
+---
+
+## 5.5 Frontend Agent
+
+Purpose:
+
+* build screens,
+* build forms,
+* build list/detail views,
+* build dashboard components,
+* build active session UI.
+
+Allowed to modify:
+
+* React routes,
+* components,
+* forms,
+* layout,
+* Tailwind styling,
+* renderer-side state.
+
+Must not:
+
+* write directly to SQLite,
+* invent new backend APIs without documenting them,
+* hardcode fake state after the real service exists.
+
+---
+
+## 5.6 QA Agent
+
+Purpose:
+
+* test the loop,
+* find broken workflows,
+* verify acceptance criteria,
+* check data persistence,
+* check timer survival,
+* check import/export.
+
+Allowed to modify:
+
+* tests,
+* test scripts,
+* bug reports,
+* small fixes if obvious.
+
+Must produce:
+
+* pass/fail report,
+* reproduction steps,
+* exact files/functions suspected,
+* next fix prompt.
+
+---
+
+## 5.7 Data/Seed Agent
+
+Purpose:
+
+* create seed CSVs,
+* create example papers/questions/topics/drills,
+* validate import templates,
+* make first-run app non-empty.
+
+Allowed to modify:
+
+* seed files,
+* CSV templates,
+* import examples,
+* fixtures.
+
+Must not:
+
+* change core schema without Database Agent approval.
+
+---
+
+## 5.8 Polish Agent
+
+Purpose:
+
+* improve UX only after core flow works.
+
+Allowed:
+
+* empty states,
+* keyboard shortcuts,
+* visual polish,
+* command menu,
+* microcopy,
+* loading states.
+
+Must not:
+
+* add new product features,
+* change data model,
+* delay MVP.
+
+---
+
+# 6. File Ownership Rules
+
+Avoid multiple agents editing the same files simultaneously.
+
+## Database-owned files
+
+Only Database Agent or Foreman-approved fixes:
+
+```text
+src/main/db/**
+src/main/migrations/**
+src/shared/schema/**
+src/shared/types/**
+```
+
+## IPC-owned files
+
+Only Backend/IPC Agent or Foreman-approved fixes:
+
+```text
+src/main/ipc/**
+src/main/services/**
+src/preload/**
+src/shared/ipc/**
+```
+
+## Frontend-owned files
+
+Frontend Agent may edit:
+
+```text
+src/renderer/**
+```
+
+But frontend cannot bypass typed IPC.
+
+## Documentation-owned files
+
+Foreman Agent owns:
+
+```text
+README.md
+docs/**
+00_FOREMAN.md
+```
+
+---
+
+# 7. Branch and Commit Rules
+
+Use one branch per task:
+
+```text
+feat/m1-workspace-setup
+feat/m1-sqlite-migrations
+feat/m2-question-crud
+feat/m3-timer-engine
+fix/timer-persistence
+test/mvp-smoke-test
+```
+
+Commit messages should use:
+
+```text
+feat:
+fix:
+test:
+docs:
+refactor:
+chore:
+```
+
+Example:
+
+```text
+feat: add workspace setup and SQLite initialization
+```
+
+---
+
+# 8. Required Handoff Format
+
+Every agent must end with this:
+
+```text
+## Handoff Report
+
+### Task completed
+-
+
+### Files changed
+-
+
+### Database changes
+-
+
+### IPC/API changes
+-
+
+### Tests run
+-
+
+### Known issues
+-
+
+### Risks introduced
+-
+
+### Next recommended task
+-
+
+### Suggested next agent
+-
+```
+
+No task is complete without a handoff report.
+
+---
+
+# 9. Definition of Done
+
+A task is done only if:
+
+* it runs without TypeScript errors,
+* it does not break existing routes,
+* it follows local-first rules,
+* it uses typed IPC,
+* it validates data before database writes,
+* it persists data after restart,
+* it has a small test/checklist,
+* it includes a handoff report.
+
+For database tasks:
+
+* migration exists,
+* migration is idempotent,
+* seed data works,
+* backup/export is not broken.
+
+For UI tasks:
+
+* loading state exists,
+* empty state exists,
+* error state exists,
+* primary action is visible,
+* keyboard navigation is considered where relevant.
+
+---
+
+# 10. MVP Smoke Test
+
+The MVP is real only when this works:
+
+1. Create/open workspace.
+2. App creates SQLite database.
+3. Import or create 20 question shells.
+4. Attach one PDF or screenshot to a question.
+5. Tag 5 questions.
+6. Start timed attempt on one question.
+7. Complete attempt.
+8. Record score.
+9. Log one error.
+10. Schedule reattempt.
+11. Dashboard shows reattempt/error due.
+12. Export JSON backup.
+13. Restart app.
+14. Data persists.
+
+If this fails, do not build new features.
+
+---
+
+# 11. Agent Prompt Template
+
+Use this for every coding-agent task:
+
+```text
+You are working on Schols OS / The Ghost.
+
+Read first:
+- 00_FOREMAN.md
+- 02_CONSTITUTION.md
+- 04_DATA_ARCHITECTURE.md
+- 05_BUILD_AND_WORKFLOWS.md
+
+Current milestone:
+[INSERT MILESTONE]
+
+Your role:
+[Foreman / Architect / Database / Backend-IPC / Frontend / QA / Data-Seed / Polish]
+
+Task:
+[INSERT EXACT TASK]
+
+Scope:
+[FILES OR MODULES ALLOWED]
+
+Do not:
+- skip milestones,
+- add AI APIs,
+- use localStorage/sessionStorage,
+- make network calls,
+- bypass typed IPC,
+- edit unrelated files,
+- add Phase 2 features.
+
+Acceptance criteria:
+[INSERT CHECKLIST]
+
+At the end, return a handoff report using the required format.
+```
+
+---
+
+# 12. First Build Sequence
+
+Run agents in this order:
+
+## Agent 1 — Architect
+
+Task:
+
+```text
+Create the Electron + React + TypeScript + Vite + Tailwind project structure.
+Create app shell, route skeleton, sidebar layout, and placeholder screens.
+Do not implement database yet except placeholders.
+```
+
+## Agent 2 — Database
+
+Task:
+
+```text
+Add SQLite setup using better-sqlite3 in Electron main process.
+Create migration system.
+Create initial schema for papers, questions, topics, sessions, attempts, errors, materials, settings.
+Create seed data.
+```
+
+## Agent 3 — Backend/IPC
+
+Task:
+
+```text
+Create typed IPC bridge between renderer and main process.
+Expose settings, workspace, papers, questions, and health-check methods.
+Ensure renderer never accesses SQLite directly.
+```
+
+## Agent 4 — Frontend
+
+Task:
+
+```text
+Connect Settings, Dashboard, Papers, Questions, and Topics screens to real IPC data.
+Build Linear-style list/detail layout.
+Add loading/empty/error states.
+```
+
+## Agent 5 — QA
+
+Task:
+
+```text
+Run Milestone 1 smoke test.
+Check app launch, route navigation, workspace creation, database creation, settings persistence, and restart persistence.
+Return defects only.
+```
+
+No agent may proceed to Milestone 2 until QA passes Milestone 1.
+
+---
+
+# 13. First-Agent Prompt
+
+Paste this into the first coding agent:
+
+```text
+You are the Architect Agent for Schols OS / The Ghost.
+
+Read and obey:
+- 00_FOREMAN.md
+- 01_BACKGROUND.md
+- 02_CONSTITUTION.md
+- 05_BUILD_AND_WORKFLOWS.md
+
+Build only Milestone 1 foundation.
+
+Create an Electron + React + TypeScript + Vite + Tailwind desktop app.
+
+Required:
+- Electron main process
+- React renderer
+- TypeScript strict mode
+- Tailwind configured
+- React Router configured
+- Sidebar layout
+- Top command/search placeholder
+- Placeholder routes:
+  - Dashboard
+  - Sessions
+  - Papers
+  - Topics
+  - Drills
+  - Errors
+  - Materials
+  - Progress
+  - Settings
+- Dark mode default
+- Clean folder structure ready for SQLite and IPC
+- README with run/build commands
+
+Do not:
+- build AI features
+- build analytics
+- build sync
+- build browser blocker
+- build advanced gamification
+- implement fake complex app logic
+- use localStorage/sessionStorage for persistent product data
+
+Acceptance:
+- `npm install` works
+- `npm run dev` opens app
+- all routes render
+- sidebar navigation works
+- no TypeScript errors
+- README explains setup
+
+Return a handoff report.
+```
+
+---
+
+# 14. Build Philosophy
+
+Build ugly-but-correct first.
+
+Then make it beautiful.
+
+The order is:
+
+```text
+Data integrity
+-> core loop
+-> persistence
+-> imports
+-> error review
+-> dashboard
+-> drills
+-> polish
+```
+
+Never reverse this order.
+
+A beautiful dashboard with no attempt/error loop is a failure.
+
+A plain app that lets the user attempt, mark, log, and reattempt is a success.
+
+````
+
+---
+
+# **How to actually use it with your agents**
+
+## **Step 1: Make `00_FOREMAN.md`**
+
+Put the above into the repo root.
+
+```text
+/schols-os/
+  00_FOREMAN.md
+  /docs/
+    01_BACKGROUND.md
+    02_CONSTITUTION.md
+    03_SPEC.md
+    04_DATA_ARCHITECTURE.md
+    05_BUILD_AND_WORKFLOWS.md
+````
+
+---
+
+## **Step 2: Do not give every agent every document**
+
+That sounds counterintuitive, but it matters.
+
+For each task, give the agent:
+
+```text
+00_FOREMAN.md
+02_CONSTITUTION.md
+05_BUILD_AND_WORKFLOWS.md
+plus only the doc relevant to the task
+```
+
+So:
+
+* Database agent gets `04_DATA_ARCHITECTURE.md`.
+* UI agent gets `03_SPEC.md`.
+* QA agent gets `05_BUILD_AND_WORKFLOWS.md`.
+* Data/seed agent gets `Tagging System Schols.txt`.
+
+This prevents context soup.
+
+---
+
+## **Step 3: Use one “lead” chat**
+
+Have one chat act as **Foreman**.
+
+That chat does not do all coding. It does:
+
+```text
+- reads handoff reports,
+- decides next task,
+- writes next agent prompt,
+- checks against milestone exit criteria,
+- says when to stop building and study.
+```
+
+That is how you use your quota properly.
+
+---
+
+# **My actual recommendation**
+
+Yes, make the Foreman doc.
+
+But do **not** spend a whole day perfecting it.
+
+Use the version above, put it in the repo, then start Milestone 1.
+
+Your first real target is not “perfect app.”
+
+It is this:
+
+```text
+Electron opens.
+Routes work.
+Workspace exists.
+SQLite file exists.
+Settings persist.
+```
+
+After that, the system has a body. Then the agents can start adding organs.
+
+---
+
+# **Anki flashcard**
+
+```latex
+Front:
+Why does a multi-agent software build need a \texttt{00\_FOREMAN.md} document?
+
+Back:
+A \texttt{00\_FOREMAN.md} document controls sequencing, scope, file ownership, agent roles, handoffs, and acceptance criteria.
+
+It prevents agents from:
+\[
+\text{overbuilding}
+\]
+\[
+\text{editing conflicting files}
+\]
+\[
+\text{skipping milestones}
+\]
+\[
+\text{breaking architecture}
+\]
+
+For Schols OS, the foreman document protects the MVP loop:
+
+\[
+\text{Import question}
+\rightarrow
+\text{tag question}
+\rightarrow
+\text{timed attempt}
+\rightarrow
+\text{mark attempt}
+\rightarrow
+\text{log error}
+\rightarrow
+\text{schedule reattempt}
+\rightarrow
+\text{dashboard next action}
+\]
+```

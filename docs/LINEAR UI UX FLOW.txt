@@ -1,0 +1,1365 @@
+# **Yes — your app fits Linear almost perfectly**
+
+The clean mental model is:
+
+> **Linear is for shipping software issues.
+> Schols OS is for shipping study outputs.**
+
+In Linear, the unit of progress is usually an **issue** moving through a workflow. In Schols OS, the unit of progress is a **study object** moving through a mastery workflow: question, attempt, error, drill, derivation, material, founding doc, session, or weekly audit. Your own agent pack already says the app should feel Linear-inspired, but with papers, questions, topic nodes, attempts, errors, derivations, drills, timed sessions, simulations, analytics, and weekly audits replacing product issues. 
+
+The key sentence is:
+
+> **This is not a study planner. It is a Linear-style execution system where academic weakness becomes trackable work.**
+
+---
+
+# **1. The core transformation**
+
+## **Linear: “What issue should we ship next?”**
+
+Schols OS:
+
+```text
+What exact rep should I do next to increase my probability of clearing Schols?
+```
+
+That matches your product thesis exactly. Your documents define the app as a local-first Electron system for structured reps, timed work, error logging, past-paper tracking, and anti-distraction enforcement. It is explicitly a study execution machine, question bank, timed exam trainer, error correction system, materials organiser, focus layer, and daily command centre. 
+
+So the app should treat every study action like a Linear issue:
+
+```text
+Not:
+"Study Paper 3"
+
+But:
+"Attempt 2021 Paper 3 Q2 under 24 minutes and log every error."
+```
+
+Your agent pack already defines this rule: every block must produce an output, and vague tasks are invalid. 
+
+---
+
+# **2. The big Linear mapping**
+
+This is the backbone of the whole app.
+
+| **Linear concept** | **Schols OS equivalent**  | **What it does for your study system**                                |
+| ------------------ | ------------------------- | --------------------------------------------------------------------- |
+| **Workspace**      | Schols Workspace          | The whole local-first study command centre                            |
+| **Team**           | Paper / Domain            | Paper 1, Paper 2, Paper 3, Admin                                      |
+| **Issue**          | Study Object              | Question, Error, Drill, Derivation, Task, Attempt                     |
+| **Project**        | Study Campaign            | “Paper 3 Floor Rescue”, “Mechanics Rigour Pass”, “ODE Automaticity”   |
+| **Initiative**     | Arc / Macro Goal          | “Arc 1 Rigour”, “Arc 2 Monk Summer”, “Full Paper Simulation Build-up” |
+| **Cycle**          | Study Sprint              | Weekly or two-week execution window                                   |
+| **Backlog**        | Unprocessed Bank          | Questions/topics/materials not yet scheduled                          |
+| **Triage**         | Intake Queue              | Imported papers, OCR text, screenshots, AI docs needing cleanup       |
+| **View**           | Filtered Work Queue       | Due Today, Award Killers, Reattempt Queue, Speed Risks                |
+| **Label**          | Tag                       | Topic, technique, source, error type, priority                        |
+| **Priority**       | Exam Risk / ROI           | P0 Award-Killer to P4 Low Priority                                    |
+| **Status**         | Study State               | Triage, Ready, Attempted, Marked, Reattempt Due, Mastered             |
+| **Estimate**       | Target Time / Difficulty  | Expected solve time, marks, effort, cognitive load                    |
+| **Command Menu**   | Universal Action Launcher | Create, jump, start timer, log error, import, backup                  |
+
+This mapping is already in your coding-agent pack almost directly: Linear workspace becomes Schols workspace, team becomes paper/domain, issue becomes study object, project becomes study campaign, cycle becomes study sprint, triage becomes intake queue, view becomes filtered work queue, label becomes tag, and command menu becomes universal action launcher. 
+
+---
+
+# **3. Your app should literally behave like Linear for study**
+
+## **Every major object gets Linear-style metadata**
+
+Every object should have:
+
+```ts
+type StudyEntity = {
+  id: string;
+  title: string;
+  type: "question" | "attempt" | "error" | "drill" | "derivation" | "material" | "session" | "founding_doc";
+  status: string;
+  priority: "P0" | "P1" | "P2" | "P3" | "P4";
+  labels: string[];
+  paper?: string;
+  topic?: string;
+  dueDate?: string;
+  estimateMinutes?: number;
+  activityLog: ActivityEvent[];
+};
+```
+
+Your current object model already says every major object needs an ID, title, status, priority, labels, and activity log. 
+
+That means the UI becomes incredibly consistent:
+
+```text
+Question row
+Error row
+Drill row
+Attempt row
+Derivation row
+Material row
+Session row
+```
+
+They all look and behave similarly.
+
+That is the magic. You are not building 20 random screens. You are building one reusable **issue/list/detail system** and applying it to study.
+
+---
+
+# **4. The app’s goals mapped into the Linear-inspired system**
+
+## **Goal 1: Reduce decision fatigue**
+
+Linear equivalent: **My Issues / Due Today / Prioritised Views**
+
+Schols OS equivalent:
+
+```text
+My Day
+Due Today
+Next Action
+Weakest Paper
+Reattempt Queue
+Error Reviews
+Morning Kill Test
+```
+
+The dashboard should not be a pretty landing page. It should be the equivalent of opening Linear and seeing the exact issue you need to ship next. Your spec says the dashboard exists to eliminate start friction and indecision, with actions like Start Session, Resume Last Session, Open Weakest Paper, Review Due Errors, Run Drill Set, and Enter Salvage Mode. 
+
+So the dashboard should answer:
+
+```text
+Start here.
+This is due.
+This is weak.
+This is the next rep.
+Press Enter.
+Timer starts.
+```
+
+---
+
+## **Goal 2: Force coverage across all papers**
+
+Linear equivalent: **Teams + Projects + Views**
+
+Schols OS equivalent:
+
+```text
+Paper 1 Team
+Paper 2 Team
+Paper 3 Team
+
+Coverage Matrix
+Paper Health
+Weakest Paper View
+Award-Killer View
+```
+
+The app should use Papers exactly like Linear Teams. Each paper has its own issue universe:
+
+```text
+Paper 1
+  Questions
+  Errors
+  Drills
+  Derivations
+  Materials
+  Attempts
+  Simulations
+
+Paper 2
+  Questions
+  Errors
+  Drills
+  Derivations
+  Materials
+  Attempts
+  Simulations
+
+Paper 3
+  Questions
+  Errors
+  Drills
+  Derivations
+  Materials
+  Attempts
+  Simulations
+```
+
+The Kill-Zone Matrix is the paper-level equivalent of a Linear project board. It tracks every year × question cell, each with status, topic tags, difficulty, attempts, best time, confidence, linked errors, linked solutions, and notes. 
+
+This supports your Schols reality: you cannot just farm your favourite paper. The product logic must constantly protect the floor.
+
+---
+
+## **Goal 3: Surface weak areas before they become emergencies**
+
+Linear equivalent: **Priority + Filtered Views + Labels**
+
+Schols OS equivalent:
+
+```text
+P0 Award-Killer
+P1 High ROI
+P2 Normal
+P3 Maintenance
+P4 Low Priority
+```
+
+Your priority system should be exam-risk based, not vibes-based.
+
+```text
+P0 = this can cost the award
+P1 = high ROI / likely exam territory
+P2 = normal useful work
+P3 = maintenance
+P4 = low ROI until core is safe
+```
+
+Your agent pack already defines priority this way, with P0 as award-killer and P1 as high ROI. 
+
+This means the app can generate brutal Linear-style views:
+
+```text
+Award Killers
+Repeated Errors
+Weakest Paper
+Speed Risks
+Unmarked Attempts
+Reattempt Due
+Concept Gaps
+Formula Recall Failures
+```
+
+This is exactly what Linear is good at: slicing a huge mess into one actionable queue.
+
+---
+
+## **Goal 4: Convert errors into assets**
+
+Linear equivalent: **Bug tracker**
+
+Schols OS equivalent:
+
+```text
+Error Ledger
+```
+
+This is probably the most natural Linear mapping in the whole app.
+
+An error is literally a bug.
+
+```text
+Bug in software:
+- reproduce
+- diagnose
+- assign priority
+- patch
+- retest
+- close only after verified
+
+Error in Schols:
+- linked question
+- root cause
+- category
+- fix action
+- review due date
+- retest
+- resolve only after clean reattempt
+```
+
+Your spec says the error log’s purpose is to convert mistakes into structured, actionable feedback. Each error stores linked question, linked topic, timestamp, category, root cause, fix action, review due date, resolved state, and repeated flag. 
+
+So the Error Ledger should feel very close to Linear issues:
+
+```text
+Open
+→ Patch Planned
+→ Patch In Progress
+→ Retest Due
+→ Resolved
+→ Recurring
+→ Archived
+```
+
+Your agent pack also says an error cannot be resolved just because you understand it; it only becomes resolved after a relevant retest where the error does not recur. 
+
+That is perfect.
+
+That is software QA applied to your brain.
+
+---
+
+# **5. The UI architecture should be extremely Linear**
+
+Your app layout should be:
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Top command/search bar                                        │
+├───────────────┬────────────────────────────┬─────────────────┤
+│ Sidebar       │ Main list / board / matrix  │ Detail pane      │
+│               │                            │                 │
+│ Workspace     │ Filtered objects            │ Selected object  │
+│ Inbox         │ Keyboard rows               │ Metadata/actions │
+│ My Day        │                            │ Activity log     │
+│ Papers        │                            │                 │
+│ Cycles        │                            │                 │
+│ Views         │                            │                 │
+│ Projects      │                            │                 │
+│ Analytics     │                            │                 │
+└───────────────┴────────────────────────────┴─────────────────┘
+```
+
+This is already specified almost exactly in the coding-agent pack. 
+
+## **Left sidebar**
+
+Your sidebar should be something like:
+
+```text
+Schols OS
+
+Inbox / Triage
+My Day
+Now Playing
+
+Papers
+  Paper 1: Maths + CS
+  Paper 2: Mechanics + Materials
+  Paper 3: Electronics + Instrumentation
+
+Cycles
+  Current Week
+  Next Week
+  Archive
+
+Projects
+  Paper 3 Floor Rescue
+  Mechanics Rigour Pass
+  ODE Automaticity
+  Full Paper Simulation Build-up
+
+Views
+  Due Today
+  Award Killers
+  Reattempt Queue
+  Unmarked Attempts
+  Speed Risks
+  Weakest Paper
+  Salvage Tasks
+  Kill-Ready Questions
+  Founding Docs Missing
+
+Vault
+  Materials
+  Questions
+  Topic Nodes
+  Founding Docs
+  Derivations
+  Drill Bank
+
+Review
+  Error Ledger
+  Analytics
+  Weekly Audit
+
+Settings
+  Import / Export
+  Sync
+  Focus Rules
+```
+
+This exact structure already exists in the Linear-inspired agent spec. 
+
+---
+
+# **6. The main list is the real product**
+
+The main list should be your default interface, not cards everywhere.
+
+Linear feels good because everything is fast, dense, keyboardable, and sortable.
+
+Your list behaviour should be:
+
+```text
+Dense rows
+Keyboard navigation
+Quick filters
+Sort by priority
+Sort by due date
+Sort by paper
+Sort by topic
+Sort by difficulty
+Sort by score
+Sort by time overrun
+Inline status changes
+Multi-select
+Open detail pane without losing list context
+Activity log on detail pane
+```
+
+Your agent pack says exactly this: lists should behave like Linear issue lists, with dense rows, keyboard navigation, filters, sorting, inline status changes, multi-select, and detail panes that preserve list context. 
+
+A question row could look like:
+
+```text
+[P0] 2022 P3 Q2(b)  Thevenin Equivalent  Reattempt Due  9/20  34m/22m  3 errors
+```
+
+An error row:
+
+```text
+[P0] Units error  Fluid Mechanics  Open  linked: 2024 P2 Q4  due today  repeated x2
+```
+
+A drill row:
+
+```text
+[P1] Carnot efficiency recall  Thermodynamics  Due  0 streak  fail yesterday
+```
+
+A derivation row:
+
+```text
+[P1] Euler-Bernoulli bending equation  Needs Repair  2 clean passes  next due Thu
+```
+
+This is the app.
+
+Not the dashboard. Not the graph. The **work queue**.
+
+---
+
+# **7. The detail pane should be the “study issue” brain**
+
+Every object opens in the same kind of detail pane:
+
+```text
+Title
+ID / Type / Status / Priority
+Primary actions
+Metadata grid
+Main content
+Linked objects
+Activity log
+```
+
+Your agent pack defines this exact detail pane standard. 
+
+For a question, the detail pane should show:
+
+```text
+2022 Paper 3 Q2(b) — Thevenin Equivalent
+
+Status: Reattempt Due
+Priority: P0 Award Killer
+Paper: Paper 3
+Topic: Analogue Circuits
+Technique: Thevenin / Norton
+Difficulty: 4
+Best Score: 9/20
+Best Time: 34m / target 22m
+Errors: 3 unresolved
+Next Due: Tomorrow
+
+Actions:
+Start Timed Attempt
+Mark Attempt
+Log Error
+Attach Scan
+Create Drill
+Export AI Bundle
+```
+
+For an error:
+
+```text
+Units error in Bernoulli calculation
+
+Status: Retest Due
+Priority: P0
+Linked Question: 2024 Paper 2 Q4
+Topic: Fluid Mechanics
+Root Cause: Mixed gauge pressure and absolute pressure
+Fix Action: Redo pressure convention drill
+Due: Today
+Repeated: Yes
+
+Actions:
+Start Retest
+Open Linked Question
+Create Drill
+Mark Resolved
+Snooze
+```
+
+For a derivation:
+
+```text
+Euler-Bernoulli Beam Equation
+
+Status: Drill Ready
+Priority: P1
+Topic: Materials / Bending
+Clean Streak: 2
+Peek Count: 1
+Best Time: 7m 40s
+Next Due: Friday
+
+Actions:
+Start Blank Reconstruction
+Start Scaffolded Reconstruction
+Open Founding Doc
+Create Formula Drill
+```
+
+This makes every academic weakness operational.
+
+---
+
+# **8. Command menu = the entire app in one shortcut**
+
+The command menu is not cosmetic. It is the ADHD anti-friction weapon.
+
+Shortcut:
+
+```text
+Ctrl + K
+```
+
+It should let you do:
+
+```text
+Create question
+Create topic
+Create error
+Create attempt
+Start timer
+Start salvage mode
+Start full simulation
+Go to My Day
+Go to Paper 3
+Filter current view
+Export AI bundle
+Import CSV
+Sync now
+Backup now
+Emergency unlock
+```
+
+Your coding-agent pack specifies these command menu actions and says ranking should prioritise current context, due today, weakest paper, recently opened items, and exact text match. 
+
+This is important because the app should never make you browse.
+
+You should be able to type:
+
+```text
+Ctrl+K → "error" → Enter
+Ctrl+K → "p3" → Enter
+Ctrl+K → "start kill test" → Enter
+Ctrl+K → "reattempt" → Enter
+Ctrl+K → "backup" → Enter
+```
+
+No wandering. No menus. No friction.
+
+---
+
+# **9. How each Schols OS module becomes Linear-inspired**
+
+## **Dashboard = My Day / Home**
+
+Purpose:
+
+```text
+Tell me what to do now.
+```
+
+Linear inspiration:
+
+```text
+My Issues + Inbox + Active Cycle summary
+```
+
+Schols version:
+
+```text
+Next Action
+Resume Session
+Morning Kill Test
+Weakest Paper Warning
+Due Reattempts
+Open Errors
+Upcoming Drills
+Weekly Hours
+Streak
+```
+
+The dashboard must not become a “look how productive I am” page. Every card needs an action.
+
+---
+
+## **Inbox / Triage = Linear Triage**
+
+Purpose:
+
+```text
+Turn chaos into structured study objects.
+```
+
+Inputs:
+
+```text
+PDFs
+screenshots
+OCR text
+lecture notes
+AI-generated docs
+solution sheets
+past papers
+tutorials
+```
+
+Outputs:
+
+```text
+Question
+Material
+Topic node
+Founding doc
+Drill
+Error
+```
+
+Nothing imported should count until it is processed.
+
+Your agent pack says unprocessed imports enter Triage and do not count as useful until named, typed, linked, OCR-status-known, and duplicate-checked. 
+
+---
+
+## **Papers = Teams**
+
+Purpose:
+
+```text
+Keep each exam paper as a first-class operating zone.
+```
+
+Each paper has:
+
+```text
+Questions
+Attempts
+Errors
+Drills
+Derivations
+Materials
+Coverage
+Weakness score
+Simulation history
+```
+
+This maps cleanly because Schols is floor-protected. Each paper is like a team with its own health.
+
+---
+
+## **Projects = Study Campaigns**
+
+Purpose:
+
+```text
+Big repair arcs with a defined outcome.
+```
+
+Examples:
+
+```text
+Paper 3 Floor Rescue
+Mechanics Rigour Pass
+ODE Automaticity
+Thermo Formula Recall
+Full Paper Simulation Build-up
+Electronics Damage Control
+```
+
+Each project contains issues:
+
+```text
+questions
+drills
+errors
+derivations
+founding docs
+session tasks
+```
+
+The campaign is done only when the associated weakness is actually improved.
+
+---
+
+## **Cycles = Weekly Study Sprints**
+
+Purpose:
+
+```text
+Control the week without making a full calendar app.
+```
+
+A cycle contains:
+
+```text
+planned outputs
+active questions
+due reattempts
+target drills
+full simulation slots
+error review quota
+weakest-paper focus
+```
+
+This is much better than a normal planner because the cycle is output-based, not vibes-based.
+
+---
+
+## **Views = Filtered Work Queues**
+
+This is where the app gets lethal.
+
+Views should include:
+
+```text
+Due Today
+Award Killers
+Reattempt Queue
+Open Errors
+Repeated Errors
+Unmarked Attempts
+Speed Risks
+Weakest Paper
+Kill-Ready Questions
+Founding Docs Missing
+Materials in Triage
+Drills Due
+Derivations Due
+Salvage Tasks
+```
+
+Each view is just a saved filter over study objects.
+
+That is very Linear.
+
+---
+
+## **Questions = Issues**
+
+A question is the central issue type.
+
+It has:
+
+```text
+paper
+year
+question number
+subquestion
+topic tags
+technique tags
+difficulty
+target time
+status
+priority
+attempt count
+best score
+best time
+confidence
+linked errors
+linked materials
+linked drills
+linked derivations
+activity log
+```
+
+Status flow:
+
+```text
+Triage
+→ Backlog
+→ Ready
+→ Active
+→ Attempted
+→ Marked
+→ Reattempt Due
+→ Kill Ready
+→ Mastered
+→ Archived
+```
+
+Your agent pack already defines this exact status model. 
+
+---
+
+## **Attempts = Pull Requests / Submissions**
+
+An attempt is not the question itself. It is one execution of the question.
+
+Status flow:
+
+```text
+Planned
+→ Running
+→ Submitted
+→ Marking
+→ Marked
+→ Reviewed
+→ Superseded
+```
+
+The attempt stores:
+
+```text
+timer data
+score
+marks available
+contamination flags
+notes used?
+solution peeked?
+interrupted?
+manual time adjusted?
+self-marked?
+AI-marked externally?
+partial attempt?
+```
+
+Your agent pack already includes these attempt statuses and contamination flags. 
+
+This is powerful because you can attempt the same question multiple times and see actual improvement.
+
+---
+
+## **Errors = Bugs**
+
+This is the strongest Linear metaphor.
+
+Errors are not shame. They are tickets.
+
+Status flow:
+
+```text
+Open
+→ Patch Planned
+→ Patch In Progress
+→ Retest Due
+→ Resolved
+→ Recurring
+→ Archived
+```
+
+An error should never disappear. It should be closed only when proven fixed.
+
+The app should treat repeated errors like recurring bugs.
+
+---
+
+## **Drills = Recurring Issues / SRS Tasks**
+
+Purpose:
+
+```text
+Make formulas, methods, derivations, and reflexes automatic.
+```
+
+Your spec defines the drill engine as a route for formula recall, theorem recall, derivation skeleton recall, thermodynamics identities, circuit relations, C++ structures, and algorithm patterns. It also defines the flow: prompt appears, user self-checks, marks pass/fail, failed items return to the high-frequency queue, and passed items are rescheduled. 
+
+Linear-inspired view:
+
+```text
+Due Drills
+Failed Queue
+Topic Drill Set
+Paper Drill Set
+Morning Kill Test
+```
+
+Each drill has:
+
+```text
+status
+priority
+paper
+topic
+technique
+last result
+due date
+streak
+fail count
+```
+
+---
+
+## **Derivations = Proof Issues**
+
+Purpose:
+
+```text
+Track whether you can reconstruct a derivation, not just recognise it.
+```
+
+Derivation statuses:
+
+```text
+Missing
+Draft
+Usable
+Gold
+Needs Repair
+```
+
+or for mastery:
+
+```text
+Locked
+Active
+Drill Ready
+Kill Ready
+Passed
+Decaying
+Retired
+```
+
+Your spec says each derivation record should include parent topic, prerequisites, final form, skeleton steps, common failure points, linked drill items, linked materials, attempt history, accuracy streak, best time, and peek count. 
+
+That means derivations become first-class work items, not buried notes.
+
+---
+
+## **Materials = Attachments / Knowledge Vault**
+
+Purpose:
+
+```text
+Keep every PDF, screenshot, scan, solution, OCR text, and AI output linked to the actual study object it supports.
+```
+
+The Materials Vault supports PDFs, OCR text, topic notes, solution documents, external AI docs, prompt templates, derivation sheets, screenshots/images, and later audio clips. It can attach files to questions, topics, derivations, or errors, and supports search by file name, topic, paper, or source type. 
+
+Linear inspiration:
+
+```text
+Attachments belong to issues.
+They are not random files.
+```
+
+So a PDF is not just “in the vault.” It is attached to:
+
+```text
+2023 Paper 2 Q4
+Fluid Mechanics Topic Node
+Bernoulli Founding Doc
+Units Error Record
+```
+
+That is how you prevent materials chaos.
+
+---
+
+## **Sessions = Active Work Blocks**
+
+Purpose:
+
+```text
+Turn a plan into timed execution.
+```
+
+Linear inspiration:
+
+```text
+Now Playing / active issue / current cycle task
+```
+
+Schols version:
+
+```text
+Active Session
+Timer
+Current Subtask
+Checklist
+Pace indicator
+Quick log buttons
+Focus mode
+Linked materials
+```
+
+Your spec says sessions include Deep Work, Paper Simulation, Drill Block, Error Review, Derivation Practice, and Salvage Mode, with fields like goal title, related paper/topics, planned duration, timer mode, focus strictness, subtasks, and linked materials. The active screen needs timer, goal, current subtask, checklist timestamps, quick log buttons, progress indicator, and pace indicator. 
+
+This makes “study” executable.
+
+---
+
+## **Focus / Ghost Mode = Linear’s speed, but weaponised**
+
+Purpose:
+
+```text
+Fight drift at the session level.
+```
+
+Your spec defines focus tiers: Off, Soft Focus, Strict Focus, and Nuclear Focus, with focus-loss warnings, return-to-task prompts, unlock conditions, and emergency override. 
+
+Linear inspiration:
+
+```text
+Fast, low-friction workflow.
+```
+
+Schols twist:
+
+```text
+Fast, low-friction workflow plus anti-drift pressure.
+```
+
+The app should not punish you. It should create friction at exactly the point where you are about to leak time.
+
+---
+
+## **Progress = Analytics that lead back to action**
+
+Purpose:
+
+```text
+Make long-horizon effort visible without turning the app into fake productivity theatre.
+```
+
+Your progress layer tracks daily streak, weekly streak, XP, level, activity heatmap, hours, questions attempted per paper, coverage percentage, weakest paper composite score, and error resolution rate. The weak paper detector uses coverage, unresolved errors, confidence, time delta, and days since last attempt. 
+
+Linear inspiration:
+
+```text
+Analytics should expose work queues.
+```
+
+Schols version:
+
+```text
+Do not just show:
+"Paper 3 is weak."
+
+Show:
+"Paper 3 is weak because:
+- 42% coverage
+- 17 unresolved errors
+- average confidence 2.1/5
+- average time over target +38%
+- 9 days since last attempt
+
+Action:
+Start Paper 3 Reattempt Queue."
+```
+
+Every chart should become a button.
+
+---
+
+# **10. The actual daily flow in the Linear-inspired system**
+
+## **Morning**
+
+```text
+Open app
+→ Dashboard / My Day
+→ See next action
+→ Morning Kill Test
+→ Failed drills auto-enter queue
+→ Weakest Paper card updates
+```
+
+## **Deep block**
+
+```text
+Open Due Today
+→ Select P0 question
+→ Detail pane opens
+→ Start Timed Attempt
+→ Timer runs
+→ Solve externally on paper/tablet
+→ Submit attempt
+→ Mark score
+→ Log errors
+→ Schedule reattempt
+```
+
+## **Error repair**
+
+```text
+Open Error Ledger
+→ Filter: Retest Due
+→ Open error
+→ Read root cause and fix action
+→ Start linked reattempt
+→ If clean, resolve
+→ If repeated, mark recurring and increase priority
+```
+
+## **Low-energy day**
+
+```text
+Open Dashboard
+→ Enter Salvage Mode
+→ App hides scary full simulations
+→ Shows 10 easy/medium drills, 2 errors, 1 derivation, 1 short sub-question
+→ Complete enough to keep chain alive
+```
+
+Your spec defines Salvage Mode exactly this way: it protects consistency on low-energy or chaotic days, auto-generating a micro-session with drills, error reviews, a short derivation, a sub-question, and optional note cleanup. 
+
+## **Weekly audit**
+
+```text
+Open Weekly Audit
+→ Review output count
+→ Check weakest paper
+→ Check repeated errors
+→ Check unmarked attempts
+→ Create next cycle
+```
+
+This is basically Linear cycles, but for Schols.
+
+---
+
+# **11. What “very, very Linear-inspired” should mean in practice**
+
+It means copying the **operating logic** aggressively:
+
+```text
+Everything is an issue.
+Everything has a status.
+Everything has a priority.
+Everything has labels.
+Everything has linked objects.
+Everything has an activity log.
+Everything belongs to a view.
+Everything can be opened from keyboard.
+Everything has a next action.
+```
+
+It does **not** mean the app should become a perfect visual duplicate.
+
+Your strongest product identity is:
+
+> **Linear for academic mastery.**
+
+More specifically:
+
+> **A bug tracker for your exam weaknesses.**
+
+Even more specifically:
+
+> **A local-first Linear-inspired command centre where every question, error, derivation, drill, and study session becomes a trackable issue moving toward mastery.**
+
+That is the sentence.
+
+---
+
+# **12. The agent instruction I would use**
+
+```text
+Build Schols OS as a very Linear-inspired study execution system.
+
+The app should use Linear's product grammar:
+- workspace
+- sidebar
+- command menu
+- dense issue lists
+- detail panes
+- filtered views
+- cycles
+- projects
+- triage
+- status workflows
+- priority levels
+- labels
+- activity logs
+- keyboard-first navigation
+
+But the objects are academic execution objects:
+- papers
+- questions
+- attempts
+- errors
+- drills
+- derivations
+- topic nodes
+- founding documents
+- materials
+- sessions
+- weekly audits
+
+The app's purpose is not planning.
+It is to produce study outputs.
+
+Every object must support:
+- status
+- priority
+- labels
+- linked objects
+- due/review state where relevant
+- activity history
+- primary next action
+
+The core loop is:
+Import material
+→ triage into structured question/topic/material
+→ schedule or select work
+→ start timed attempt
+→ mark attempt
+→ log error
+→ schedule reattempt
+→ surface next action on dashboard
+
+UI structure:
+- left sidebar
+- top command/search bar
+- main list or matrix
+- right detail pane
+- modal create flow
+- keyboard shortcuts
+- saved filtered views
+
+Do not build a generic notes app.
+Do not build a passive dashboard.
+Do not build AI into the app.
+Do not reward hours more than attempts, marked attempts, resolved errors, and reattempts.
+
+The product should feel like Linear applied to Schols preparation:
+fast, dense, quiet, keyboard-first, status-driven, and brutally action-oriented.
+```
+
+---
+
+# **13. The final product model**
+
+The final system should feel like this:
+
+```text
+Schols OS
+│
+├── Inbox / Triage
+│   └── Raw inputs become structured objects
+│
+├── My Day
+│   └── The exact next actions for today
+│
+├── Now Playing
+│   └── Active timer/session/subtask
+│
+├── Papers
+│   └── Paper-level teams and coverage matrices
+│
+├── Projects
+│   └── Study campaigns like Paper 3 Floor Rescue
+│
+├── Cycles
+│   └── Weekly execution sprints
+│
+├── Views
+│   ├── Due Today
+│   ├── Award Killers
+│   ├── Reattempt Queue
+│   ├── Speed Risks
+│   ├── Unmarked Attempts
+│   └── Founding Docs Missing
+│
+├── Vault
+│   ├── Questions
+│   ├── Topics
+│   ├── Materials
+│   ├── Founding Docs
+│   ├── Derivations
+│   └── Drills
+│
+├── Review
+│   ├── Error Ledger
+│   ├── Weekly Audit
+│   └── Analytics
+│
+└── Settings
+    ├── Import / Export
+    ├── Workspace
+    ├── Sync
+    └── Focus Rules
+```
+
+That is the structure.
+
+That is the app.
+
+It is Linear, but the company is your academic future, the issues are your weaknesses, the releases are your study cycles, and the shipped product is exam readiness.
+
+---
+
+## **Anki flashcard**
+
+```latex
+Front:
+How does Schols OS fit into a Linear-inspired study system?
+
+Back:
+Schols OS maps Linear's product-execution model onto academic mastery.
+
+\[
+\text{Workspace} \rightarrow \text{Schols study system}
+\]
+
+\[
+\text{Team} \rightarrow \text{Paper / domain}
+\]
+
+\[
+\text{Issue} \rightarrow \text{question, error, drill, derivation, attempt}
+\]
+
+\[
+\text{Project} \rightarrow \text{study campaign}
+\]
+
+\[
+\text{Cycle} \rightarrow \text{weekly study sprint}
+\]
+
+\[
+\text{View} \rightarrow \text{filtered work queue}
+\]
+
+\[
+\text{Priority} \rightarrow \text{exam risk / ROI}
+\]
+
+\[
+\text{Status} \rightarrow \text{mastery state}
+\]
+
+The core loop is:
+
+\[
+\text{import}
+\rightarrow
+\text{triage}
+\rightarrow
+\text{timed attempt}
+\rightarrow
+\text{mark}
+\rightarrow
+\text{log error}
+\rightarrow
+\text{reattempt}
+\rightarrow
+\text{mastery}
+\]
+
+The product thesis is:
+
+\[
+\text{Linear for academic mastery.}
+\]
+```

@@ -1,0 +1,149 @@
+Extra Features Schols App
+
+This fits perfectly into the existing architecture. In the Product Requirements Document (PRD), this concept maps directly to the "Drill Engine" and the "Session Launcher." Because your app is built on a local SQLite database with every question tagged as an individual entity, building a highly customizable "Quiz Mode" is just a matter of writing the right SQL queries to pull the data.
+
+Here is how you should instruct your coding agent to build this specific feature:
+
+1. The LaTeX Renderer
+Instruction: Tell the agent to implement react-latex-next or a direct KaTeX wrapper for the Electron frontend.
+
+Execution: Every text field in your database (raw_text, solution_text, derivation_steps) will be passed through this renderer. When Quiz Mode pulls a question, it renders the mathematical notation flawlessly, exactly as it would look on the real exam paper.
+
+2. The Quiz Mode Launcher (The Query Builder)
+Tell the agent to build a "Session Configuration Screen." When you click "Start Quiz," instead of just giving you random questions, it gives you sliders and toggles based on your database columns:
+
+Topic Selection: Dropdown to select one or multiple tags (e.g., "Thermodynamics" + "Fluid Mechanics").
+
+Source Toggle (Real vs. Generated): Because the constitution forbids AI inside the app, you will generate extra practice questions using ChatGPT/Claude externally, and import them via JSON. The app will have a toggle: [ ] Real Past Papers Only vs. [ ] Include Generated Drills.
+
+Difficulty Slider: Filter by the difficulty_rating (1 to 5) you assigned during import.
+
+3. The Sorting & Selection Algorithm (The Secret Weapon)
+This is where the app actually makes you pass the exam. You don't just want random questions; you want targeted questions. Tell the agent to build these specific "Sort By" toggles for Quiz Mode:
+
+Sort by Weakest Mastery (EPI Score): The PRD mentions an "EPI Score" (Execution Performance Index). The app calculates this based on how fast you solved it last time and if you got it right. Quiz mode can pull the 10 questions with the lowest EPI.
+
+Sort by Highest Error Count: The app has an "Error Ledger" linking specific failures to specific questions. You can tell Quiz Mode: "Give me a 5-question quiz consisting ONLY of questions where I have logged a 'Mathematical' or 'Conceptual' error in the past."
+
+Sort by Least Attempted: To prevent "blind spots," this pulls questions with an attempt_count of 0 or 1.
+
+4. Scheduled Quizzes (The Daily Drill)
+You mentioned having topics scheduled. The PRD outlines a "Morning Grind" view.
+
+You can instruct the agent to build a basic Spaced Repetition (SRS) algorithm (similar to Anki, but for full engineering questions).
+
+If you score a question as "Hard," the database automatically schedules it to appear in tomorrow's Daily Quiz. If you score it "Easy," it hides it for 14 days.
+
+When you wake up, your dashboard simply says: "Today's Scheduled Drill: 8 Questions (Estimated Time: 45 mins)."
+
+Based on the complete Product Requirements Document (PRD), the Execution Template, and the Proof Layer document you uploaded, we've covered the Question Bank and Quiz Mode, but you are missing several critical, built-in workflows that turn this app from a "tracker" into an enforcement engine.
+
+Here are the key workflows and features you need to make sure the coding agent builds:
+
+1. The "Proof Layer" Engine (Derivations vs. Rote)
+The Proof Layer document explicitly separates study into two distinct standards: Rote (recalling a formula in under 5 seconds) and Derivation (rebuilding it from primitive laws like Newton's Laws on a blank page).
+
+The Workflow: The app needs a dedicated "Derivations" module separate from the main Question Bank. You should be able to launch a "Kill Test" session.
+
+How it works: The app flashes a prompt (e.g., "Navier-Stokes" or "Integration by Parts"). You have 5 seconds to write the rote formula, or a set timer to prove the derivation on a blank pad. You then flip the card, grade yourself, and the app schedules the next review. If you fail a "Kill Test", the app flags that topic and forces you to go back—you do not get to move on.
+
+2. The Structured "Error Ledger"
+The PRD states that "failures become structured review items" and lists an "Error logging and review queue" as a core v1 feature.
+
+The Workflow: When you get a question wrong in a timed session, you do not just mark it "Failed." The app forces you to log why using a specific taxonomy.
+
+How it works: A modal pops up requiring you to tag the failure: Was it a Mathematical error? A Conceptual gap? A Formula recall failure? Did you just run out of Time?. These populate your "Error Ledger." Before you are allowed to start new past papers, the Dashboard surfaces your "Overdue Error Reviews" so you can fix leaks before they become structural flaws.
+
+3. "Salvage Mode" for High-Friction Days
+The Execution Template realistically acknowledges that over a 2,300-hour plan, you will have days where your energy is completely wrecked.
+
+The Workflow: The PRD explicitly requires a "salvage-mode workflow" so that high-friction days still count toward your total.
+
+How it works: If you can't face a 14-hour deep-work block, you click "Salvage Mode." The app locks out heavy, new past papers and automatically serves you low-intensity, high-yield tasks: flashcard recall, reviewing worked solutions, and cleaning up the Error Ledger. This keeps your momentum and streaks alive without causing burnout.
+
+4. The "Materials Vault" & Context Linking
+Because you are managing hundreds of PDFs, notes, and OCR texts, you need a way to organize them locally without clutter.
+
+The Workflow: The PRD calls for a "Materials vault".
+
+How it works: Instead of navigating through folders on your desktop, you upload your materials (notes, solution files, textbook PDFs) directly into the app and attach them to specific Topics or Questions. If you get a question on "Rankine Cycles" wrong, the app provides a button right there on the question card that opens your attached Thermodynamics notes instantly.
+
+5. Timed Session Engine & Subtask Tracking
+The Execution Template dictates that an hour only counts if it involves "focused work with a clear task, a timer, and an output".
+
+The Workflow: The PRD demands a "Timed session engine" and a "Subtask checklist with duration tracking".
+
+How it works: When you start a block, you set a hard timer. You map out the subtasks (e.g., "Read Question," "Attempt Derivation," "Check Solution") and the app tracks the exact duration of each. This completely prevents "fake hours" and provides analytics on your "Time-to-Solution" (a benchmark specifically mentioned in your Extraction Plan).
+
+1. Data Entry Friction (The "Cold Start" Problem)
+The specification is comprehensive for tracking work, but the volume of manual entry required for hundreds of past-paper questions and sub-questions is a potential point of failure for an ADHD-prone user.
+
+
+The Gap: While there is a requirement for CSV imports, you lack a "Bulk Paper Creator."
+
+
+Recommendation: Ensure the "Milestone 3 — Study Data"  includes a utility to auto-generate question rows (e.g., "Create Year 2024, Questions 1-8, with sub-questions a-d") so you don't spend hours on database entry instead of studying.
+
+2. The "Twist" Library Logic
+Document 03 mentions a "Schols Twist" field for questions—a critical feature for identifying how examiners vary standard questions.
+
+
+The Gap: It is currently just a free-text field in the questions table. There is no "Twist Search" or "Twist Review" mode defined in the spec.
+
+Recommendation: Add a view in the Topics module to see all "Twists" associated with that topic. This transforms a static note into a high-ROI review tool.
+
+3. LaTeX and Render Reliability
+The "Extra Features" text correctly identifies the need for LaTeX.
++1
+
+
+The Gap: In the Data Architecture, the questions table uses prompt_text. If your materials (PDFs) aren't OCR'd perfectly, you will rely on your own manual typing of these formulas.
+
+
+Recommendation: Ensure the Markdown renderer specifically supports KaTeX or MathJax in the prompt_text and solution_text fields to avoid broken notation when you're in "Deep Work" mode.
++1
+
+Final "Lock-In" Verdict:
+Functional Spec: Complete. It covers the full lifecycle from execution (Timer) to review (Error Log).
++1
+
+Constitution: Strong. The "No AI" and "Local-First" rules prevent scope creep and ensure reliability during exam week.
+
+Build Plan: Logical. Starting with the Foundation and moving to Core Execution ensures you have a working timer before you have a complex database.
+
+Verdict: Lock it in. No further major features are needed. Move to Milestone 1.
+
+1. The "Image-First" Data Model
+Currently, your questions table likely assumes a text-heavy structure. You need to ensure the schema supports a screenshot_path.
+
+Update to questions table: Add a nullable image_path field.
+
+Logic: If image_path exists, the "Question Card" displays the image. If prompt_text also exists, it displays the text below the image (useful for searchability).
+
+2. The "Quick-Snip" Workflow (UX)
+To stay true to the "Execution Over Planning" rule, the process of getting a screenshot into the app must be frictionless.
+
+Feature: A "Paste from Clipboard" listener on the Create Question screen.
+
+Implementation: When you are looking at a PDF of a 2018 Paper, you use your OS snip tool (Cmd+Shift+4 or Win+Shift+S), then simply click the "Add Question" modal in your app and hit Ctrl+V.
+
+Behind the scenes: The Electron main process should automatically save that buffer as a .png in your /materials/screenshots/ folder and link the file path to the SQLite entry.
+
+3. Handling "Weird Math" Rendering
+For the "weird math" that you do want to type out (e.g., derivations), ensure your LaTeX renderer (mentioned in the Extra Features doc) is configured for Display Mode (centered, large) rather than just inline. This ensures that even if you don't screenshot it, the rendered version is as legible as the original paper.
+
+Revised Missing Checklist
+Before you hit "Go" on Milestone 1, ensure these three technical requirements are in your Document 03/04:
+
+[ ] Clipboard Support: Ability to paste an image directly into the "New Question" or "New Error" forms.
+
+[ ] Image Vaulting: A dedicated directory strategy in the workspace folder for these screenshots so they don't clutter your root directory.
+
+[ ] Lightbox View: A way to click a screenshot in a "Session" to expand it to full-screen. This is vital when you’re trying to read small labels on a circuit diagram or a Mohr's Circle during a timed drill.
+
+Verdict: With the addition of Clipboard-to-Storage for screenshots, the system is now "ADHD-proof." It removes the barrier of having to type out complex equations, allowing you to move from "Finding a Question" to "Executing the Attempt" in under 10 seconds.
+
+1. The "Holiday Mode" Feature (Milestone 8)In your Progress and Streak logic, you need a "Scheduled Maintenance" or "Decompression" toggle.The Logic: When "Holiday Mode" is active, the Streak Counter freezes instead of resetting to zero.The Psychology: For an ADHD brain, seeing a 60-day streak die because of a planned trip to DC can cause a "f*** it" spiral where you don't start again for two weeks. Freezing the streak preserves the dopamine investment.2. Recalibrating the 2,300 HoursTaking 9 days off (2 in August + 7 in June/July) reduces your total days from 248 to 239.New Math: $2300 / 239 \approx \mathbf{9.6 \text{ hours/day}}$The Strategy: This 0.4hr/day increase is negligible. However, you must treat the days immediately before and after the DC trip as "Transition Zones."Pre-DC (The Push): Use the app to set a "Milestone" finish line (e.g., "Finish all P2 Mechanics 2015-2020 before flight").Post-DC (The Cold Start): Use Salvage Mode for the first 48 hours back. Don't try to do a 10-hour day on jet lag. Use the app to serve you easy "Drills" (Formula recall) to get the gears turning again.3. The "No Study" PrescriptionSince you are prescribed zero study during these breaks, the app should literally lock you out or display a "System Offline — Decompressing" screen.Why? ADHD students often "half-study" on holiday—reading a derivation on their phone while at a monument. This is the worst of both worlds: you don't learn anything, and your brain doesn't rest.The Ghost’s Job: The app should remind you that your "Job" for those 7 days is recovery. Recovery is a functional requirement of the 2,300-hour goal.4. Updated Confidence CheckWith 8 months and two planned "reboots," you are actually in a stronger position than someone trying to grind 248 days straight.June/July (DC): This happens right after you finish the "Foundation Phase." It clears the "cache" before you start the "Volume Phase" (the heavy 10-hour days).August: This 2-day break is a "Tactical Reset" before the college semester starts and the pressure ramps up.Final Technical Adjustment for the Build:In Document 04 (Data Architecture), ensure the streaks or user_stats table has a status column:active: Normal study.paused: Holiday/Decompression (Streak preserved).failed: Day missed without prior scheduling.
+
+
+

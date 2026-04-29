@@ -1,0 +1,129 @@
+import React from 'react'
+import { IPC_CHANNELS } from '@shared/ipc'
+import {
+  DashboardSummary,
+  EntityTable,
+  ImportEntity,
+  ImportReport,
+  WorkspaceInfo
+} from '@shared/types'
+
+export const api = {
+  app: {
+    healthCheck: () => window.schols.invoke(IPC_CHANNELS.app.healthCheck)
+  },
+  workspace: {
+    get: () => window.schols.invoke<WorkspaceInfo>(IPC_CHANNELS.workspace.get),
+    createDefault: () => window.schols.invoke<WorkspaceInfo>(IPC_CHANNELS.workspace.createDefault),
+    setPath: (path: string) => window.schols.invoke<WorkspaceInfo>(IPC_CHANNELS.workspace.setPath, { path }),
+    reveal: () => window.schols.invoke(IPC_CHANNELS.workspace.reveal)
+  },
+  entities: {
+    list: <T = Record<string, unknown>>(table: EntityTable, filters?: Record<string, unknown>) =>
+      window.schols.invoke<T[]>(IPC_CHANNELS.entities.list, { table, filters }),
+    get: <T = Record<string, unknown>>(table: EntityTable, id: string) =>
+      window.schols.invoke<T | null>(IPC_CHANNELS.entities.get, { table, id }),
+    create: <T = Record<string, unknown>>(table: EntityTable, data: Record<string, unknown>) =>
+      window.schols.invoke<T>(IPC_CHANNELS.entities.create, { table, data }),
+    update: <T = Record<string, unknown>>(table: EntityTable, id: string, patch: Record<string, unknown>) =>
+      window.schols.invoke<T>(IPC_CHANNELS.entities.update, { table, id, patch }),
+    archive: <T = Record<string, unknown>>(table: EntityTable, id: string) =>
+      window.schols.invoke<T>(IPC_CHANNELS.entities.archive, { table, id })
+  },
+  imports: {
+    templates: () => window.schols.invoke<Array<{ name: string; type: string }>>(IPC_CHANNELS.imports.templates),
+    templateContent: (name: string) =>
+      window.schols.invoke<{ name: string; content: string }>(IPC_CHANNELS.imports.templateContent, { name }),
+    previewCsv: (entity: ImportEntity, csvText: string) =>
+      window.schols.invoke(IPC_CHANNELS.imports.previewCsv, { entity, csvText }),
+    importCsv: (entity: ImportEntity, csvText: string, conflict: 'skip' | 'update' | 'duplicate' = 'skip') =>
+      window.schols.invoke<ImportReport>(IPC_CHANNELS.imports.importCsv, { entity, csvText, conflict }),
+    chooseCsvAndImport: (entity: ImportEntity, conflict: 'skip' | 'update' | 'duplicate' = 'skip') =>
+      window.schols.invoke<ImportReport | { canceled: true }>(IPC_CHANNELS.imports.chooseCsvAndImport, {
+        entity,
+        conflict
+      }),
+    importAiFeedback: (jsonText: string) =>
+      window.schols.invoke(IPC_CHANNELS.imports.importAiFeedback, { jsonText })
+  },
+  sessions: {
+    start: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.sessions.start, payload),
+    pause: (id: string) => window.schols.invoke(IPC_CHANNELS.sessions.pause, { id }),
+    resume: (id: string) => window.schols.invoke(IPC_CHANNELS.sessions.resume, { id }),
+    completeSubtask: (id: string, actualSeconds?: number) =>
+      window.schols.invoke(IPC_CHANNELS.sessions.completeSubtask, { id, actualSeconds }),
+    complete: (id: string, summary?: string) => window.schols.invoke(IPC_CHANNELS.sessions.complete, { id, summary }),
+    abandon: (id: string, reason?: string) => window.schols.invoke(IPC_CHANNELS.sessions.abandon, { id, reason })
+  },
+  attempts: {
+    start: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.attempts.start, payload),
+    mark: (id: string, patch: Record<string, unknown>) =>
+      window.schols.invoke(IPC_CHANNELS.attempts.mark, { id, patch }),
+    exportAiBundle: (id: string) =>
+      window.schols.invoke<{ bundle: string; file: string }>(IPC_CHANNELS.attempts.exportAiBundle, { id })
+  },
+  errors: {
+    resolve: (id: string, resolutionAttemptId?: string) =>
+      window.schols.invoke(IPC_CHANNELS.errors.resolve, { id, resolutionAttemptId }),
+    reopen: (id: string) => window.schols.invoke(IPC_CHANNELS.errors.reopen, { id })
+  },
+  drills: {
+    queueDue: (limit?: number) => window.schols.invoke(IPC_CHANNELS.drills.queueDue, { limit }),
+    submitResult: (id: string, result: 'pass' | 'fail' | 'shaky', durationSeconds?: number) =>
+      window.schols.invoke(IPC_CHANNELS.drills.submitResult, { id, result, durationSeconds }),
+    morningKillTest: () => window.schols.invoke(IPC_CHANNELS.drills.morningKillTest)
+  },
+  materials: {
+    chooseAndImport: (linkedType?: string, linkedId?: string) =>
+      window.schols.invoke(IPC_CHANNELS.materials.chooseAndImport, { linkedType, linkedId }),
+    attachClipboardImage: (dataUrl: string, linkedType: string, linkedId: string) =>
+      window.schols.invoke(IPC_CHANNELS.materials.attachClipboardImage, { dataUrl, linkedType, linkedId })
+  },
+  analytics: {
+    dashboard: () => window.schols.invoke<DashboardSummary>(IPC_CHANNELS.analytics.dashboard),
+    progress: () => window.schols.invoke(IPC_CHANNELS.analytics.progress)
+  },
+  backup: {
+    createSnapshot: (reason?: string) => window.schols.invoke(IPC_CHANNELS.backup.createSnapshot, { reason }),
+    exportFull: () => window.schols.invoke<string>(IPC_CHANNELS.backup.exportFull),
+    importFull: (jsonText: string) => window.schols.invoke(IPC_CHANNELS.backup.importFull, { jsonText })
+  },
+  sync: {
+    status: () => window.schols.invoke(IPC_CHANNELS.sync.status),
+    configureRemote: (remote: string) => window.schols.invoke(IPC_CHANNELS.sync.configureRemote, { remote }),
+    run: () => window.schols.invoke(IPC_CHANNELS.sync.run),
+    replayEvents: () => window.schols.invoke(IPC_CHANNELS.sync.replayEvents)
+  },
+  focus: {
+    logEvent: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.focus.logEvent, payload),
+    emergencyUnlock: (payload: Record<string, unknown>) =>
+      window.schols.invoke(IPC_CHANNELS.focus.emergencyUnlock, payload)
+  }
+}
+
+export function useAsyncData<T>(loader: () => Promise<T>, deps: React.DependencyList) {
+  const [data, setData] = React.useState<T | null>(null)
+  const [loading, setLoading] = React.useState(true)
+  const [error, setError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setError(null)
+    loader()
+      .then((value) => {
+        if (alive) setData(value)
+      })
+      .catch((err) => {
+        if (alive) setError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, deps)
+
+  return { data, loading, error, reload: () => loader().then(setData) }
+}

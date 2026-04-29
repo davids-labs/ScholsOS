@@ -1,0 +1,135 @@
+Tagging System
+
+Instead of letting an AI or yourself arbitrarily type in tags like "math", "calculus", or "hard_integration_question", the system will use strict, pre-defined dropdowns. Every item in your database (whether it's a past-paper question, a formula, or a derivation) must be tagged across four distinct facets.
+
+Based on the 2013–2025 past papers, the Proof Layer document, and the Master Syllabus, here is the exact, hardcoded tagging schema for the app.
+
+Facet 1: The Domain Layer (Macro)
+This maps the item to the specific exam paper and the broad discipline. There are only 6 allowed tags here.
+
+P1-Math (Calculus, ODEs, Linear Algebra)
+
+P1-CompSci (C++, OOP, Data Structures, Algorithms)
+
+P2-Mechanics (Statics, Dynamics, Fluids)
+
+P2-Materials (Stress/Strain, Failure, Thermo)
+
+P3-Elec (Digital Logic, Analogue, Op-Amps, AC/DC)
+
+P3-Inst (Instrumentation, Error, ADC)
+
+Facet 2: The Topic Family (Meso)
+This groups questions so you can generate a "Quiz Mode" session of 10 similar questions. You select one of these per item.
+
+For P1-Math & CompSci:
+
+T-Calculus-Integration
+
+T-Calculus-SeriesLimits
+
+T-ODEs
+
+T-LinearAlgebra
+
+T-OOP-Design
+
+T-DataStructures (Linked Lists, Arrays, Queues, Sets)
+
+T-Algorithms (Sorting, Pathfinding, Games like Tic-Tac-Toe/Hangman)
+
+For P2-Mechanics & Materials:
+
+T-Statics-Structures (Trusses, Equilibrium)
+
+T-Dynamics-Kinematics (Projectiles, Mangonels, Work-Energy)
+
+T-Thermodynamics (1st/2nd Law, Cycles, Heat)
+
+T-FluidMechanics (Hydrostatics, Bernoulli)
+
+T-Materials-Failure (Stress, Strain, Bending, Young's Modulus)
+
+For P3-Elec & Inst:
+
+T-DigitalLogic (Karnaugh Maps, Boolean, Encoders/Multiplexers)
+
+T-AnalogueCircuits (Thevenin, Superposition, Transients)
+
+T-OpAmps (Inverting, Non-inverting, Adders)
+
+T-AC-Power (Phasors, Impedance)
+
+T-ADC-Conversion (Quantization, Bit-size)
+
+T-Measurement-Error (Least Squares, Uncertainty, Calibration)
+
+Facet 3: The Proof Layer / Technique (Micro)
+This is where you track the exact mathematical or engineering techniques required to solve the problem. This list is bounded by the 74 techniques in your Proof Layer document. (An item can have up to 2 of these).
+
+Examples: Tech-IntegrationByParts, Tech-Eigenvalues, Tech-NavierStokes, Tech-MohrsCircle, Tech-TheveninTheorem, Tech-KarnaughMap, Tech-LeastSquaresFit.
+
+Facet 4: Asset Type & Standard
+This tells the app how to test you on this item.
+
+Type-Rote5s: A pure formula that must be recalled in under 5 seconds. (e.g., The formula for Carnot Efficiency).
+
+Type-Derivation: A first-principles proof requiring a blank A4 pad. (e.g., Deriving the 2nd Moment of Area).
+
+Type-PPQ: A full Past Paper Question.
+
+Type-Drill: A smaller, AI-generated sub-question used to drill a weak spot.
+
+How this works in practice (Examples)
+When you extract the PDFs, the external AI will format the JSON using only these allowed tags. Here is how different items look in the database:
+
+Example 1: A Question from the 2019 Paper 3 (Karnaugh Maps)
+
+Raw Text: "Consider a logic circuit with 5 inputs... determine a minimised expression for Y in sum-of-products form using Karnaugh maps."
+
+Domain: P3-Elec
+
+Topic: T-DigitalLogic
+
+Technique: Tech-KarnaughMap
+
+Type: Type-PPQ
+
+ROI: High
+
+Example 2: A Formula Flashcard
+
+Raw Text: Write the standard Euler-Bernoulli Bending Equation.
+
+Domain: P2-Mechanics
+
+Topic: T-Materials-Failure
+
+Technique: Tech-EulerBernoulli
+
+Type: Type-Rote5s
+
+ROI: High
+
+Example 3: A 2015 Paper 1 Computer Science Question
+
+Raw Text: "Design and write a C++ program to implement a simple document indexing and retrieval system... using arrays."
+
+Domain: P1-CompSci
+
+Topic: T-DataStructures
+
+Technique: Tech-ArrayManipulation
+
+Type: Type-PPQ
+
+ROI: Med
+
+Why this tagging system is "Tight and Usable"
+No Orphan Tags: Because the Dropdowns are hardcoded in the Electron app, you cannot accidentally tag one question thermo and another thermodynamics.
+
+The "Kill-Zone" Query: If you have a bad day and fail a question on Karnaugh Maps, the app's SQLite database can instantly run:
+SELECT * FROM Questions WHERE Topic = 'T-DigitalLogic' AND Technique = 'Tech-KarnaughMap' AND Type = 'Type-Drill'
+This instantly generates a custom 5-question recovery quiz specifically targeting that exact weakness.
+
+Analytics Rollup: The app can roll up your mastery scores. It can tell you: "Your mastery of P2-Mechanics is 85%, but your mastery of the T-Dynamics-Kinematics topic within it is only 40%." This surfaces exactly what paper you are neglecting.
