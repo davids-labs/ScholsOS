@@ -184,6 +184,25 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       })
     }
   )
+  ipcMain.handle(IPC_CHANNELS.materials.readAttachmentDataUrl, async (_evt, payload: { id: string }) => {
+    const attachment = getEntity('resource_attachments', payload.id)
+    if (!attachment) throw new Error(`Missing attachment ${payload.id}`)
+    const storedPath = String(attachment.stored_path ?? attachment.file_path ?? '')
+    if (!storedPath) throw new Error(`Attachment ${payload.id} has no stored path`)
+    const workspacePath = getWorkspace().path
+    const workspaceRoot = path.resolve(workspacePath)
+    const fullPath = path.resolve(workspacePath, storedPath)
+    if (!fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+      throw new Error('Attachment path escaped workspace')
+    }
+    const buffer = fs.readFileSync(fullPath)
+    const mime = String(attachment.mime_type ?? mimeType(path.extname(fullPath).toLowerCase()))
+    return {
+      dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+      mimeType: mime,
+      filename: String(attachment.original_filename ?? attachment.title ?? path.basename(fullPath))
+    }
+  })
 
   ipcMain.handle(IPC_CHANNELS.analytics.dashboard, async () => dashboardSummary())
   ipcMain.handle(IPC_CHANNELS.analytics.progress, async () => progressAnalytics())

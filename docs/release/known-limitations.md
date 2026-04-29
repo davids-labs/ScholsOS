@@ -6,4 +6,4 @@
 - Clipboard image paste depends on OS/browser clipboard permissions. File import remains the reliable fallback.
 - No AI APIs are called. AI workflows are export/import artifacts only.
 - Focus mode logs and warns; it does not dangerously lock the machine.
-- The generated files under `src/shared/types/*.tsx` are excluded from the build because they are an alternate scaffold, not the live app path.
+- The generated scaffold formerly under `src/shared/types/*.tsx` and `src/shared/types/*Service.ts` has been quarantined in `docs/old-agent-scaffold/shared-types/`. It is archive/reference only.

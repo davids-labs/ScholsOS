@@ -154,6 +154,7 @@ function normalizeRecord(table: EntityTable, data: AnyRecord, existing?: AnyReco
     updated_at: timestamp,
     archived_at: data.archived_at ?? existing?.archived_at ?? null
   }
+  normalizeTagFields(record)
 
   if (table === 'questions') {
     record.status = record.status ?? (record.topic_tags?.length || record.primary_topic_id ? 'Ready' : 'Triage')
@@ -212,6 +213,22 @@ function normalizeRecord(table: EntityTable, data: AnyRecord, existing?: AnyReco
   }
 
   return record
+}
+
+function normalizeTagFields(record: AnyRecord) {
+  for (const [key, value] of Object.entries(record)) {
+    if (!(key.endsWith('_tags') || key === 'labels' || key === 'tags')) continue
+    if (Array.isArray(value)) {
+      record[key] = value.map((item) => String(item).trim()).filter(Boolean)
+      continue
+    }
+    if (typeof value === 'string') {
+      record[key] = value
+        .split(/[;|,]/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+    }
+  }
 }
 
 function computeEpi(record: AnyRecord) {
@@ -1312,8 +1329,8 @@ PAPER-2024-2,Engineering Scholarship Paper II 2024,2,2024,180,schols,
   'source_documents.csv': `source_document_id,title,doc_type,paper_number,year,module_code,file_path,ocr_status,page_count,notes
 SRC-001,2024 Engineering Schols Paper II,past_paper,2,2024,,materials/papers/2024_paper_2.pdf,complete,12,
 `,
-  'questions.csv': `question_id,year,paper_number,question_number,subquestion,page_start,page_end,raw_text,clean_text,content_format,marks_available,estimated_minutes,topic_tags,technique_tags,difficulty,source_document_id,schols_twist,status,domain_tag,topic_family,asset_type
-Q-2024-P2-03A,2024,2,3,a,4,4,"Raw OCR text with LaTeX: Find $M(x)$ for a beam with load $w(x)=kx$.","Find the bending moment $M(x)$ if \\(\\frac{dV}{dx}=-w(x)\\). Use \\[\\frac{dM}{dx}=V(x)\\] and state boundary conditions.",latex,20,25,"Statics;Beams","Tech-FBD;Tech-Moments",4,SRC-001,"Non-obvious support reaction geometry with $R_A$ and $R_B$",Ready,P2-Mechanics,T-Statics-Structures,Type-PPQ
+  'questions.csv': `question_id,year,paper_number,question_number,subquestion,page_start,page_end,raw_text,clean_text,content_format,marks_available,estimated_minutes,primary_topic_id,topic_tags,technique_tags,difficulty,source_document_id,schols_twist,status,domain_tag,topic_family,asset_type
+Q-2024-P2-03A,2024,2,3,a,4,4,"Raw OCR text with LaTeX: Find $M(x)$ for a beam with load $w(x)=kx$.","Find the bending moment $M(x)$ if \\(\\frac{dV}{dx}=-w(x)\\). Use \\[\\frac{dM}{dx}=V(x)\\] and state boundary conditions.",latex,20,25,TOP-P2-STAT-001,"Statics;Beams","Tech-FBD;Tech-Moments",4,SRC-001,"Non-obvious support reaction geometry with $R_A$ and $R_B$",Ready,P2-Mechanics,T-Statics-Structures,Type-PPQ
 `,
   'topic_nodes.csv': `topic_id,paper_number,module_code,topic_name,parent_topic,topic_type,domain_tag,topic_family,technique_tags,asset_type,roi_band,roi_score,rote_mark,friction_score,exam_frequency,mastery_standard,target_reps,status
 TOP-P3-CIR-001,3,1E6,Thevenin Equivalent,Circuit Theorems,problem_type,P3-Elec,T-AnalogueCircuits,Tech-TheveninTheorem,Type-PPQ,HIGH,90,75,35,7,timed_question,40,Active
@@ -1335,6 +1352,11 @@ ERR-001,ATT-001,Q-2024-P2-03A,TOP-P2-STAT-001,setup_failure,FBD_missing_force,aw
 `,
   'materials_manifest.csv': `attachment_id,original_filename,stored_path,mime_type,hash,size_bytes,linked_entity_type,linked_entity_id
 ATTACH-001,2024_paper_2.pdf,materials/papers/2024_paper_2.pdf,application/pdf,,0,paper,PAPER-2024-2
+`,
+  'global_import_schema.csv': `kind,id,title,paper_number,year,question_number,subquestion,primary_topic_id,topic_name,domain_tag,topic_family,technique_tags,asset_type,content_format,text,source_document_id,linked_attachment_path,status,priority
+topic,TOP-P2-STAT-001,Statics and support reactions,2,,,,,Statics and support reactions,P2-Mechanics,T-Statics-Structures,"Tech-FBD;Tech-Moments",Type-Topic,plain,,,,Active,P1
+question,Q-2024-P2-03A,2024 P2 Q3a,2,2024,3,a,TOP-P2-STAT-001,,P2-Mechanics,T-Statics-Structures,"Tech-FBD;Tech-Moments",Type-PPQ,latex,"Find \\(R_A\\), \\(R_B\\), then derive \\[M(x)=R_Ax-\\frac{wx^2}{2}\\].",SRC-001,materials/screenshots/q-2024-p2-03a.png,Ready,P1
+material,ATTACH-Q-2024-P2-03A,Question 3a diagram,2,2024,3,a,TOP-P2-STAT-001,,P2-Mechanics,T-Statics-Structures,Tech-FBD,Type-Diagram,plain,,SRC-001,materials/screenshots/q-2024-p2-03a.png,Ready,P2
 `,
   'ai_marking_feedback.json': `{
   "questionId": "Q-2024-P2-03A",
@@ -1409,12 +1431,27 @@ Use these templates to bring your real documents into the app without committing
 Every question should eventually have:
 - paper_number, year, question_number, subquestion
 - clean_text or raw_text
+- primary_topic_id where known
 - domain_tag
 - topic_family
 - up to two technique_tags
 - asset_type
 - difficulty
 - estimated_minutes
+
+## Global schema for crosslinking questions to topics
+\`global_import_schema.csv\` is the planning sheet for a whole import batch. It is not imported directly; split or copy its rows into the real templates:
+- \`kind=topic\` rows become \`topic_nodes.csv\`.
+- \`kind=question\` rows become \`questions.csv\`.
+- \`kind=material\` rows become \`materials_manifest.csv\`.
+
+Schols OS links a question to a topic using this order:
+1. Exact \`primary_topic_id\` equals the topic row's \`topic_id\`.
+2. Same \`topic_family\`.
+3. \`topic_tags\` contains the topic name, topic id, or topic family.
+4. \`technique_tags\` overlap.
+
+Use \`primary_topic_id\` whenever you know it. Use \`topic_family\` and \`technique_tags\` for broad search and weak-node analytics.
 
 ## LaTeX in CSV
 Schols OS renders LaTeX in question prompts, Schols twists, drill prompts, drill answers, and error notes. Use standard delimiters:

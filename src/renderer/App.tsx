@@ -9,6 +9,7 @@ import {
   CircleDot,
   ClipboardList,
   Command,
+  Compass,
   Flame,
   Gauge,
   GitBranch,
@@ -40,6 +41,7 @@ import Triage from './routes/Triage'
 import FoundingDocs from './routes/FoundingDocs'
 import ReattemptQueue from './routes/ReattemptQueue'
 import Codebase from './routes/Codebase'
+import Onboarding from './routes/Onboarding'
 
 type NavItem = {
   path: string
@@ -48,6 +50,7 @@ type NavItem = {
 }
 
 const workspaceItems: NavItem[] = [
+  { path: '/onboarding', name: 'Onboarding', icon: Compass },
   { path: '/', name: 'My Day', icon: LayoutDashboard },
   { path: '/triage', name: 'Inbox / Triage', icon: Inbox },
   { path: '/sessions', name: 'Now Playing', icon: Timer },
@@ -105,6 +108,7 @@ function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) 
   const [query, setQuery] = React.useState('')
   const commands = [
     { label: 'Start next block', icon: Play, action: () => navigate('/sessions') },
+    { label: 'Open Onboarding', icon: Compass, action: () => navigate('/onboarding') },
     { label: 'Import CSV', icon: Inbox, action: () => navigate('/settings?panel=imports') },
     { label: 'Open Questions', icon: ClipboardList, action: () => navigate('/questions') },
     { label: 'Open Error Ledger', icon: ShieldAlert, action: () => navigate('/errors') },
@@ -257,6 +261,7 @@ export default function App() {
       <main className="min-w-0 flex-1 overflow-auto">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/my-day" element={<Dashboard />} />
           <Route path="/triage" element={<Triage />} />

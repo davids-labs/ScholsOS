@@ -1,5 +1,5 @@
 import React from 'react'
-import { Archive, ClipboardCopy, FolderOpen, GitBranch, Upload } from 'lucide-react'
+import { Archive, ClipboardCopy, Eye, FolderOpen, GitBranch, Upload } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
 import AiExplainCopy from '../components/AiExplainCopy'
@@ -24,6 +24,8 @@ export default function Settings() {
   const [entity, setEntity] = React.useState<ImportEntity>('questions')
   const [csvText, setCsvText] = React.useState('')
   const [report, setReport] = React.useState<unknown>(null)
+  const [templatePreview, setTemplatePreview] = React.useState<{ name: string; content: string } | null>(null)
+  const [conflict, setConflict] = React.useState<'skip' | 'update' | 'duplicate'>('skip')
   const [remote, setRemote] = React.useState('')
 
   if (workspace.loading || templates.loading) return <LoadingState />
@@ -75,11 +77,11 @@ export default function Settings() {
             <div>
               <div className="text-sm font-semibold text-ghost-100">CSV / JSON imports</div>
               <div className="mt-1 text-[12px] text-ghost-500">
-                Top priority workflow: paste CSV, preview if needed, import with duplicate detection and pre-import backup.
+                Paste CSV, inspect the preview report, choose duplicate handling, then import with a mandatory pre-import backup.
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity).then(setReport)}>
+              <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity, conflict).then(setReport)}>
                 <Upload size={14} />
                 Choose CSV
               </button>
@@ -94,15 +96,33 @@ export default function Settings() {
                   <option key={name} value={name}>{name}</option>
                 ))}
               </select>
+              <label className="mt-3 block text-[12px] text-ghost-400">Duplicates</label>
+              <select className="select mt-1 w-full" value={conflict} onChange={(event) => setConflict(event.target.value as 'skip' | 'update' | 'duplicate')}>
+                <option value="skip">Skip duplicates</option>
+                <option value="update">Update duplicates</option>
+                <option value="duplicate">Import as new rows</option>
+              </select>
               <div className="mt-3">
                 <div className="flex items-center gap-2">
-                  <button className="button w-full" onClick={() => api.imports.importCsv(entity, csvText).then(setReport)}>
+                  <button className="button w-full" onClick={() => api.imports.importCsv(entity, csvText, conflict).then(setReport)}>
                     Import pasted CSV
                   </button>
                   <AiExplainCopy entity={entity} />
                 </div>
                 <button className="button mt-2 w-full" onClick={() => api.imports.previewCsv(entity, csvText).then(setReport)}>
+                  <Eye size={14} />
                   Preview pasted CSV
+                </button>
+                <button
+                  className="button mt-2 w-full"
+                  onClick={async () => {
+                    const content = await api.imports.templateContent(`${entity}.csv`)
+                    setCsvText(content.content)
+                    setTemplatePreview(content)
+                    setReport({ loadedTemplate: content.name })
+                  }}
+                >
+                  Load template
                 </button>
               </div>
             </div>
@@ -112,6 +132,26 @@ export default function Settings() {
               value={csvText}
               onChange={(event) => setCsvText(event.target.value)}
             />
+          </div>
+          <div className="mt-4 grid gap-3 xl:grid-cols-[1fr_1fr]">
+            <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3">
+              <div className="text-[12px] font-semibold text-ghost-200">Crosslink schema</div>
+              <div className="mt-2 text-[12px] leading-5 text-ghost-500">
+                Import `topic_nodes.csv` first. Then put the topic id into `questions.csv` as `primary_topic_id`. Topic detail also links by `topic_family`, `topic_tags`, and overlapping `technique_tags`.
+              </div>
+            </div>
+            <button
+              className="button h-auto min-h-[68px] justify-start p-3 text-left"
+              onClick={async () => {
+                const content = await api.imports.templateContent('global_import_schema.csv')
+                setTemplatePreview(content)
+                await navigator.clipboard.writeText(content.content)
+                setReport({ copied: content.name, purpose: 'master import planning sheet' })
+              }}
+            >
+              <ClipboardCopy size={14} />
+              Copy global_import_schema.csv
+            </button>
           </div>
         </div>
 
@@ -125,6 +165,7 @@ export default function Settings() {
                 onClick={async () => {
                   const content = await api.imports.templateContent(template.name)
                   await navigator.clipboard.writeText(content.content)
+                  setTemplatePreview(content)
                   setReport({ copied: template.name })
                 }}
               >
@@ -133,6 +174,11 @@ export default function Settings() {
               </button>
             ))}
           </div>
+          {templatePreview ? (
+            <pre className="mt-4 max-h-[260px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[11px] leading-5 text-ghost-400">
+              {templatePreview.content}
+            </pre>
+          ) : null}
         </div>
 
         <div className="panel p-5">
@@ -155,11 +201,68 @@ export default function Settings() {
               Copy Full JSON
             </button>
           </div>
-          <pre className="mt-4 max-h-[300px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
-            {report ? JSON.stringify(report, null, 2) : 'Reports appear here.'}
-          </pre>
+          <ReportPanel report={report} />
         </div>
       </div>
     </section>
+  )
+}
+
+function ReportPanel({ report }: { report: unknown }) {
+  if (!report) {
+    return (
+      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
+        Reports appear here.
+      </div>
+    )
+  }
+
+  if (isImportPreview(report)) {
+    return (
+      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3">
+        <div className="flex flex-wrap gap-2 text-[12px] text-ghost-400">
+          <span>Entity: <strong className="text-ghost-100">{report.entity}</strong></span>
+          <span>Total rows: <strong className="text-ghost-100">{report.totalRows}</strong></span>
+          <span>Missing: <strong className={report.missing.length ? 'text-red-200' : 'text-emerald-200'}>{report.missing.join(', ') || 'none'}</strong></span>
+        </div>
+        <div className="mt-3 max-h-[260px] overflow-auto">
+          <table className="dense-table">
+            <thead>
+              <tr>
+                {report.headers.slice(0, 8).map((header) => <th key={header}>{header}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {report.rows.slice(0, 8).map((row, index) => (
+                <tr key={index}>
+                  {report.headers.slice(0, 8).map((header) => <td key={header}>{String(row[header] ?? '').slice(0, 80)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <pre className="mt-4 max-h-[300px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
+      {JSON.stringify(report, null, 2)}
+    </pre>
+  )
+}
+
+function isImportPreview(report: unknown): report is {
+  entity: string
+  headers: string[]
+  missing: string[]
+  rows: Array<Record<string, unknown>>
+  totalRows: number
+} {
+  return Boolean(
+    report &&
+      typeof report === 'object' &&
+      Array.isArray((report as { headers?: unknown }).headers) &&
+      Array.isArray((report as { rows?: unknown }).rows)
   )
 }

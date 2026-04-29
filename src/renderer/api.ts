@@ -77,7 +77,12 @@ export const api = {
     chooseAndImport: (linkedType?: string, linkedId?: string) =>
       window.schols.invoke(IPC_CHANNELS.materials.chooseAndImport, { linkedType, linkedId }),
     attachClipboardImage: (dataUrl: string, linkedType: string, linkedId: string) =>
-      window.schols.invoke(IPC_CHANNELS.materials.attachClipboardImage, { dataUrl, linkedType, linkedId })
+      window.schols.invoke(IPC_CHANNELS.materials.attachClipboardImage, { dataUrl, linkedType, linkedId }),
+    readAttachmentDataUrl: (id: string) =>
+      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string }>(
+        IPC_CHANNELS.materials.readAttachmentDataUrl,
+        { id }
+      )
   },
   analytics: {
     dashboard: () => window.schols.invoke<DashboardSummary>(IPC_CHANNELS.analytics.dashboard),

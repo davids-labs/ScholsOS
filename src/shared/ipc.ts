@@ -47,7 +47,8 @@ export const IPC_CHANNELS = {
   },
   materials: {
     chooseAndImport: 'materials.chooseAndImport',
-    attachClipboardImage: 'materials.attachClipboardImage'
+    attachClipboardImage: 'materials.attachClipboardImage',
+    readAttachmentDataUrl: 'materials.readAttachmentDataUrl'
   },
   analytics: {
     dashboard: 'analytics.dashboard',
