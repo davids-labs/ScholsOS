@@ -59,7 +59,9 @@ var WORKSPACE_DIRS = [
   "exports/csv_exports",
   "backups",
   "backups/daily",
+  "backups/manual",
   "backups/pre-import",
+  "backups/pre-restore",
   "backups/pre-sync",
   "sync",
   "sync/conflict_reports",
@@ -4264,9 +4266,10 @@ function normalizeRecord(table, data, existing) {
   }
   if (table === "errors") {
     record.status = record.status ?? "Open";
-    record.priority = record.priority ?? (record.severity === "award_killer" ? "P0" : "P1");
+    record.severity = record.severity ?? "major";
+    record.priority = record.priority ?? (["award_killer", "major", "speed_risk"].includes(record.severity) ? record.severity === "award_killer" ? "P0" : "P1" : "P2");
     record.title = record.title ?? `${record.error_type}: ${record.root_cause}`.slice(0, 120);
-    record.retest_due_at = record.retest_due_at ?? addDays(2);
+    record.retest_due_at = record.retest_due_at ?? addDays(record.recurrence_count ? 7 : 2);
   }
   if (table === "attempts") {
     record.status = record.status ?? "Planned";
@@ -4527,9 +4530,22 @@ function createEntity(table, data, eventType = `${table}.created`) {
       updateEntity("questions", error.question_id, {
         status: "Reattempt Due",
         retest_due_at: error.retest_due_at,
-        priority: error.severity === "award_killer" ? "P0" : "P1"
+        priority: error.severity === "award_killer" ? "P0" : error.severity === "minor" || error.severity === "cosmetic" ? "P2" : "P1"
       });
     }
+    createEntity("drill_items", {
+      question_id: error.question_id ?? null,
+      topic_node_id: error.topic_node_id ?? null,
+      drill_type: error.error_type === "time" || error.error_type === "time_overrun" ? "speed_ladder" : error.error_type === "knowledge" ? "formula_recall" : "error_variant",
+      prompt: `Repair: ${error.root_cause}`,
+      answer: error.fix_action ?? "Write the correction rule, then reattempt the linked question.",
+      target_seconds: error.error_type === "time" || error.error_type === "time_overrun" ? 120 : 30,
+      difficulty: error.severity === "award_killer" ? 5 : 3,
+      next_due_at: dayKey(),
+      tags: ["repair-pack", error.error_type].filter(Boolean),
+      priority: error.severity === "award_killer" ? "P0" : "P1",
+      title: `Repair drill - ${error.title}`
+    }, "drill_items.generated_from_error");
   }
   return record;
 }
@@ -4698,7 +4714,7 @@ function importCsv(entity, csvText, conflict = "skip") {
 }
 function createSnapshot(reason = "manual") {
   const stamp = now().replace(/[:.]/g, "-");
-  const dir = reason.startsWith("pre-import") ? import_path.default.join(currentWorkspacePath, "backups", "pre-import") : reason.startsWith("pre-sync") ? import_path.default.join(currentWorkspacePath, "backups", "pre-sync") : import_path.default.join(currentWorkspacePath, "backups", "daily");
+  const dir = reason.startsWith("pre-import") ? import_path.default.join(currentWorkspacePath, "backups", "pre-import") : reason.startsWith("pre-restore") ? import_path.default.join(currentWorkspacePath, "backups", "pre-restore") : reason.startsWith("pre-sync") ? import_path.default.join(currentWorkspacePath, "backups", "pre-sync") : reason.startsWith("manual") ? import_path.default.join(currentWorkspacePath, "backups", "manual") : import_path.default.join(currentWorkspacePath, "backups", "daily");
   ensureDir(dir);
   const file = import_path.default.join(dir, `${reason}-${stamp}.json`);
   const snapshot = {
@@ -4732,7 +4748,7 @@ function exportFull() {
   );
 }
 function importFull(jsonText) {
-  createSnapshot("pre-import-backup");
+  createSnapshot("pre-restore-backup");
   const parsed = JSON.parse(jsonText);
   const next = emptyState();
   for (const table of entityTables) next[table] = parsed.tables?.[table] ?? [];
@@ -4933,11 +4949,17 @@ function importAiFeedback(jsonText) {
   );
   return { attempt, errors };
 }
-function resolveError(errorId, resolutionAttemptId) {
+function resolveError(errorId, resolutionAttemptId, overrideReason) {
+  const error = getEntity("errors", errorId);
+  if (!error) throw new Error("Missing error");
+  if (!resolutionAttemptId && !overrideReason) {
+    throw new Error("Resolving an error requires a linked retest attempt or an explicit override reason.");
+  }
   return updateEntity("errors", errorId, {
     status: "Resolved",
     resolved_at: now(),
-    resolution_attempt_id: resolutionAttemptId ?? null
+    resolution_attempt_id: resolutionAttemptId ?? null,
+    resolution_override_reason: overrideReason ?? null
   });
 }
 function reopenError(errorId) {
@@ -4986,20 +5008,37 @@ function dashboardSummary() {
   const dueErrors = state.errors.filter(
     (error) => !["Resolved", "Archived"].includes(error.status) && (!error.retest_due_at || String(error.retest_due_at) <= today)
   );
-  const reattempts = state.questions.filter((question) => question.status === "Reattempt Due" || question.retest_due_at && question.retest_due_at <= today);
+  const reattempts = state.questions.filter((question) => question.status === "Reattempt Due" || question.retest_due_at && question.retest_due_at <= today).sort((a, b) => {
+    const priorityScore = { P0: 0, P1: 1, P2: 2, P3: 3, P4: 4 };
+    return (priorityScore[a.priority ?? "P2"] ?? 2) - (priorityScore[b.priority ?? "P2"] ?? 2) || String(a.retest_due_at ?? "").localeCompare(String(b.retest_due_at ?? ""));
+  });
   const weak = computeWeakPaper();
+  const paperHealth = computePaperHealth();
   const activeSession = state.sessions.find((session) => session.status === "active") ?? null;
+  const focusedMinutesToday = state.sessions.filter((session) => session.date === today || String(session.created_at ?? "").startsWith(today)).reduce((sum, session) => sum + Number(session.actual_duration_minutes ?? 0), 0);
+  const dailyTargetHours = 12;
   const nextAction = activeSession?.title ?? (dueErrors.length ? `Retest ${dueErrors[0].title ?? dueErrors[0].error_type}` : reattempts.length ? `Reattempt ${reattempts[0].title}` : queueDueDrills(1)[0]?.prompt ? "Run Morning Kill Test" : "Import questions and start the first timed attempt");
   return {
     nextAction,
     weakPaper: weak,
+    paperHealth,
     dueErrors: dueErrors.length,
     dueDrills: queueDueDrills(999).length,
     reattemptsDue: reattempts.length,
+    reattemptQueue: reattempts.slice(0, 8).map((question) => ({
+      id: question.id,
+      title: question.title,
+      paper_number: question.paper_number,
+      retest_due_at: question.retest_due_at,
+      priority: question.priority
+    })),
     openAwardKillers: state.errors.filter((error) => error.severity === "award_killer" && !["Resolved", "Archived"].includes(error.status)).length,
     attemptsThisWeek: attemptsThisWeek.length,
     markedAttemptsThisWeek: marked.length,
     focusedHoursThisWeek: state.sessions.filter((session) => String(session.created_at) >= weekIso).reduce((sum, session) => sum + Number(session.actual_duration_minutes ?? 0), 0) / 60,
+    focusedHoursToday: focusedMinutesToday / 60,
+    dailyTargetHours,
+    dailyProgressPercent: Math.min(100, Math.round(focusedMinutesToday / (dailyTargetHours * 60) * 100)),
     questionsReady: state.questions.filter((question) => ["Ready", "Active", "Reattempt Due"].includes(question.status)).length,
     totalXp: state.rewards.reduce((sum, reward) => sum + Number(reward.xp_delta ?? 0), 0),
     activeSession,
@@ -5007,9 +5046,12 @@ function dashboardSummary() {
   };
 }
 function computeWeakPaper() {
+  return computePaperHealth().sort((a, b) => a.health - b.health)[0];
+}
+function computePaperHealth() {
   const paperNumbers = Array.from(/* @__PURE__ */ new Set([...state.papers.map((paper) => paper.paper_number), ...state.questions.map((question) => question.paper_number)])).filter(Boolean);
-  if (paperNumbers.length === 0) return void 0;
-  const scored = paperNumbers.map((paperNumber) => {
+  if (paperNumbers.length === 0) return [];
+  return paperNumbers.map((paperNumber) => {
     const questions = state.questions.filter((question) => Number(question.paper_number) === Number(paperNumber));
     const attempts = state.attempts.filter((attempt) => questions.some((question) => question.id === attempt.question_id));
     const errors = state.errors.filter((error) => questions.some((question) => question.id === error.question_id) && !["Resolved", "Archived"].includes(error.status));
@@ -5024,7 +5066,6 @@ function computeWeakPaper() {
       reason: `${Math.round(coverage * 100)}% coverage, ${errors.length} open errors`
     };
   });
-  return scored.sort((a, b) => a.health - b.health)[0];
 }
 function progressAnalytics() {
   const byPaper = [1, 2, 3].map((paperNumber) => {
@@ -5047,6 +5088,18 @@ function progressAnalytics() {
   return {
     byPaper,
     errorTypes,
+    paperHealth: computePaperHealth(),
+    heatmap: Array.from({ length: 28 }, (_, index) => {
+      const date = /* @__PURE__ */ new Date();
+      date.setUTCDate(date.getUTCDate() - (27 - index));
+      const key = date.toISOString().slice(0, 10);
+      return {
+        date: key,
+        minutes: state.sessions.filter((session) => session.date === key || String(session.created_at ?? "").startsWith(key)).reduce((sum, session) => sum + Number(session.actual_duration_minutes ?? 0), 0),
+        attempts: state.attempts.filter((attempt) => String(attempt.created_at ?? "").startsWith(key)).length,
+        errors: state.errors.filter((error) => String(error.created_at ?? "").startsWith(key)).length
+      };
+    }),
     topics: state.topic_nodes,
     attempts: state.attempts,
     errors: state.errors,
@@ -5517,7 +5570,7 @@ function registerIpcHandlers(ipcMain2) {
   );
   ipcMain2.handle(
     IPC_CHANNELS.errors.resolve,
-    async (_evt, payload) => resolveError(payload.id, payload.resolutionAttemptId)
+    async (_evt, payload) => resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
   );
   ipcMain2.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload) => reopenError(payload.id));
   ipcMain2.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload) => queueDueDrills(payload?.limit));

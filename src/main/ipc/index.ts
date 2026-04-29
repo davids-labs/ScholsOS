@@ -134,8 +134,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
     exportAiBundle(payload.id)
   )
 
-  ipcMain.handle(IPC_CHANNELS.errors.resolve, async (_evt, payload: { id: string; resolutionAttemptId?: string }) =>
-    resolveError(payload.id, payload.resolutionAttemptId)
+  ipcMain.handle(IPC_CHANNELS.errors.resolve, async (_evt, payload: { id: string; resolutionAttemptId?: string; overrideReason?: string }) =>
+    resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
   )
   ipcMain.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload: { id: string }) => reopenError(payload.id))
 

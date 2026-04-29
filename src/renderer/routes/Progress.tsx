@@ -6,6 +6,8 @@ import { ErrorState, LoadingState, PageHeader } from '../components'
 type Analytics = {
   byPaper: Array<{ paperNumber: number; questions: number; attempts: number; errors: number; latestScore: number | null }>
   errorTypes: Record<string, number>
+  paperHealth: Array<{ paper_number: number; label: string; health: number; reason: string }>
+  heatmap: Array<{ date: string; minutes: number; attempts: number; errors: number }>
   weakPaper?: { label: string; health: number; reason: string }
 }
 
@@ -63,6 +65,38 @@ export default function Progress() {
               </div>
             ))}
             {!Object.keys(data?.errorTypes ?? {}).length ? <div className="text-sm text-ghost-500">No errors logged yet.</div> : null}
+          </div>
+        </div>
+        <div className="panel p-5 xl:col-span-2">
+          <div className="mb-4 text-sm font-semibold text-ghost-100">28-day output heatmap</div>
+          <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-1">
+            {(data?.heatmap ?? []).map((day) => (
+              <div
+                key={day.date}
+                title={`${day.date}: ${day.minutes}m, ${day.attempts} attempts, ${day.errors} errors`}
+                className="h-8 rounded border border-ghost-800"
+                style={{
+                  backgroundColor: day.minutes >= 360 ? '#34d399' : day.minutes >= 120 ? '#f59e0b' : day.minutes > 0 ? '#334155' : '#111827'
+                }}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="panel p-5 xl:col-span-2">
+          <div className="mb-4 text-sm font-semibold text-ghost-100">Paper health side-by-side</div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {(data?.paperHealth ?? []).map((paper) => (
+              <div key={paper.paper_number} className="rounded-md border border-ghost-800 bg-ghost-950 p-4">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-medium text-ghost-100">{paper.label}</span>
+                  <span className={paper.health < 70 ? 'text-red-300' : 'text-emerald-300'}>{paper.health}/100</span>
+                </div>
+                <div className="mt-3 h-2 overflow-hidden rounded bg-ghost-800">
+                  <div className={paper.health < 70 ? 'h-full bg-red-400' : 'h-full bg-emerald-400'} style={{ width: `${paper.health}%` }} />
+                </div>
+                <div className="mt-2 text-[12px] text-ghost-500">{paper.reason}</div>
+              </div>
+            ))}
           </div>
         </div>
       </div>

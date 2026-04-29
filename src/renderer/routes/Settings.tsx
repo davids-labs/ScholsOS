@@ -71,41 +71,41 @@ export default function Settings() {
         </div>
 
         <div className="panel p-5 xl:col-span-2">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex items-center justify-between">
             <div>
               <div className="text-sm font-semibold text-ghost-100">CSV / JSON imports</div>
               <div className="mt-1 text-[12px] text-ghost-500">
                 Top priority workflow: paste CSV, preview if needed, import with duplicate detection and pre-import backup.
               </div>
             </div>
-              <div className="flex items-center gap-2">
-                <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity).then(setReport)}>
-                  <Upload size={14} />
-                  Choose CSV
-                </button>
-                <AiExplainCopy entity={entity} />
-              </div>
+            <div className="flex items-center gap-2">
+              <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity).then(setReport)}>
+                <Upload size={14} />
+                Choose CSV
+              </button>
+              <AiExplainCopy entity={entity} />
+            </div>
           </div>
           <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
-              <div>
-                <label className="block text-[12px] text-ghost-400">Import type</label>
-                <select className="select mt-1 w-full" value={entity} onChange={(event) => setEntity(event.target.value as ImportEntity)}>
-                  {importEntities.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
-                <div className="mt-3">
-                  <div className="flex items-center gap-2">
-                    <button className="button w-full" onClick={() => api.imports.importCsv(entity, csvText).then(setReport)}>
-                      Import pasted CSV
-                    </button>
-                    <AiExplainCopy entity={entity} />
-                  </div>
-                  <button className="button mt-2 w-full" onClick={() => api.imports.previewCsv(entity, csvText).then(setReport)}>
-                    Preview pasted CSV
+            <div>
+              <label className="block text-[12px] text-ghost-400">Import type</label>
+              <select className="select mt-1 w-full" value={entity} onChange={(event) => setEntity(event.target.value as ImportEntity)}>
+                {importEntities.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+              <div className="mt-3">
+                <div className="flex items-center gap-2">
+                  <button className="button w-full" onClick={() => api.imports.importCsv(entity, csvText).then(setReport)}>
+                    Import pasted CSV
                   </button>
+                  <AiExplainCopy entity={entity} />
                 </div>
+                <button className="button mt-2 w-full" onClick={() => api.imports.previewCsv(entity, csvText).then(setReport)}>
+                  Preview pasted CSV
+                </button>
               </div>
+            </div>
             <textarea
               className="textarea min-h-[220px] w-full font-mono"
               placeholder="Paste CSV here..."

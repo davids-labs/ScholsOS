@@ -1,5 +1,5 @@
 import React from 'react'
-import { Brain, ClipboardCopy, Play, Timer } from 'lucide-react'
+import { Brain, Camera, CheckCircle2, ClipboardCopy, Play, ShieldAlert, Timer } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader, PriorityBadge, QuickCreate, StatusBadge } from '../components'
 import { LatexText } from '../LatexText'
@@ -20,6 +20,7 @@ export default function Questions() {
     () => (selected ? api.entities.list<ErrorRecord>('errors', { question_id: selected.id }) : Promise.resolve([])),
     [selected?.id]
   )
+  const latestAttempt = attempts.data?.[0]
 
   if (loading) return <LoadingState />
   if (error) return <div className="page"><ErrorState message={error} /></div>
@@ -93,7 +94,14 @@ export default function Questions() {
                   <button
                     className="button-primary"
                     onClick={async () => {
-                      await api.attempts.start({ question_id: selected.id, mode: 'kill_zone' })
+                      const sessionBundle = await api.sessions.start({
+                        title: `Attempt ${selected.title}`,
+                        session_type: 'Timed Attempt',
+                        planned_duration_minutes: selected.estimated_minutes ?? 25,
+                        question_id: selected.id,
+                        focus_strictness: 'strict'
+                      }) as { session?: { id: string } }
+                      await api.attempts.start({ question_id: selected.id, mode: 'kill_zone', session_id: sessionBundle.session?.id })
                       await reload()
                       await attempts.reload()
                     }}
@@ -104,14 +112,22 @@ export default function Questions() {
                   <button
                     className="button"
                     onClick={async () => {
-                      const attempt = attempts.data?.[0]
-                      if (!attempt) return
-                      const bundle = await api.attempts.exportAiBundle(attempt.id)
+                      if (!latestAttempt) return
+                      const bundle = await api.attempts.exportAiBundle(latestAttempt.id)
                       await navigator.clipboard.writeText(bundle.bundle)
                     }}
                   >
                     <ClipboardCopy size={14} />
                     Copy AI Bundle
+                  </button>
+                  <button
+                    className="button"
+                    onClick={async () => {
+                      await pasteClipboardImageForQuestion(selected.id)
+                    }}
+                  >
+                    <Camera size={14} />
+                    Paste Screenshot
                   </button>
                 </div>
               </div>
@@ -138,6 +154,43 @@ export default function Questions() {
                     <Play size={15} />
                     Attempts
                   </div>
+                  {latestAttempt ? (
+                    <form
+                      className="mb-3 rounded-md border border-ghost-800 bg-ghost-950 p-3"
+                      onSubmit={async (event) => {
+                        event.preventDefault()
+                        const form = new FormData(event.currentTarget)
+                        await api.attempts.mark(latestAttempt.id, {
+                          score_raw: Number(form.get('score_raw') || 0),
+                          marks_available: Number(form.get('marks_available') || selected.marks_available || 0),
+                          first_wrong_line: String(form.get('first_wrong_line') ?? ''),
+                          notes: String(form.get('notes') ?? ''),
+                          used_notes: form.get('used_notes') === 'on',
+                          peeked_solution: form.get('peeked_solution') === 'on',
+                          manual_time_adjusted: form.get('manual_time_adjusted') === 'on'
+                        })
+                        await attempts.reload()
+                        await reload()
+                      }}
+                    >
+                      <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ghost-100">
+                        <CheckCircle2 size={14} />
+                        Mark latest attempt
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input className="input w-full" name="score_raw" placeholder="Score raw" type="number" step="0.5" />
+                        <input className="input w-full" name="marks_available" placeholder="Marks available" type="number" step="0.5" defaultValue={selected.marks_available ?? ''} />
+                      </div>
+                      <textarea className="textarea mt-2 min-h-[72px] w-full" name="first_wrong_line" placeholder="First wrong line / first failing step" />
+                      <textarea className="textarea mt-2 min-h-[72px] w-full" name="notes" placeholder="Marker notes, model-answer deltas, or next action" />
+                      <div className="mt-2 flex flex-wrap gap-3 text-[12px] text-ghost-400">
+                        <label className="flex items-center gap-1"><input name="used_notes" type="checkbox" /> Used notes</label>
+                        <label className="flex items-center gap-1"><input name="peeked_solution" type="checkbox" /> Peeked solution</label>
+                        <label className="flex items-center gap-1"><input name="manual_time_adjusted" type="checkbox" /> Manual time</label>
+                      </div>
+                      <button className="button-primary mt-3" type="submit">Save mark</button>
+                    </form>
+                  ) : null}
                   <div className="space-y-2">
                     {attempts.data?.map((attempt) => (
                       <div key={attempt.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[13px]">
@@ -151,6 +204,44 @@ export default function Questions() {
                     <Brain size={15} />
                     Errors
                   </div>
+                  <form
+                    className="mb-3 rounded-md border border-ghost-800 bg-ghost-950 p-3"
+                    onSubmit={async (event) => {
+                      event.preventDefault()
+                      const form = new FormData(event.currentTarget)
+                      await api.entities.create('errors', {
+                        question_id: selected.id,
+                        attempt_id: latestAttempt?.id ?? null,
+                        error_type: String(form.get('error_type') ?? 'execution'),
+                        severity: String(form.get('severity') ?? 'major'),
+                        root_cause: String(form.get('root_cause') ?? ''),
+                        fix_action: String(form.get('fix_action') ?? '')
+                      })
+                      event.currentTarget.reset()
+                      await errors.reload()
+                      await reload()
+                    }}
+                  >
+                    <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ghost-100">
+                      <ShieldAlert size={14} />
+                      Log repair evidence
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <select className="select w-full" name="error_type" defaultValue="execution">
+                        {['knowledge', 'recognition', 'execution', 'structure', 'time', 'rigour', 'setup_failure', 'algebra_slip', 'units_dimensions', 'derivation_gap'].map((type) => (
+                          <option key={type} value={type}>{type}</option>
+                        ))}
+                      </select>
+                      <select className="select w-full" name="severity" defaultValue="major">
+                        {['award_killer', 'major', 'minor', 'speed_risk', 'cosmetic'].map((severity) => (
+                          <option key={severity} value={severity}>{severity}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea className="textarea mt-2 min-h-[72px] w-full" name="root_cause" placeholder="Root cause, not symptom" required />
+                    <textarea className="textarea mt-2 min-h-[72px] w-full" name="fix_action" placeholder="Fix action and closure condition" required />
+                    <button className="button-primary mt-3" type="submit">Log error and schedule retest</button>
+                  </form>
                   <div className="space-y-2">
                     {errors.data?.map((error) => (
                       <div key={error.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[13px]">
@@ -171,6 +262,32 @@ export default function Questions() {
       </div>
     </section>
   )
+}
+
+async function pasteClipboardImageForQuestion(questionId: string) {
+  if (!navigator.clipboard || !('read' in navigator.clipboard)) {
+    window.alert('Clipboard image read is unavailable in this environment. Use Materials / Import Files instead.')
+    return
+  }
+  const items = await navigator.clipboard.read()
+  for (const item of items) {
+    const imageType = item.types.find((type) => type.startsWith('image/'))
+    if (!imageType) continue
+    const blob = await item.getType(imageType)
+    const dataUrl = await blobToDataUrl(blob)
+    await api.materials.attachClipboardImage(dataUrl, 'question', questionId)
+    return
+  }
+  window.alert('No image found on the clipboard. Use Win+Shift+S, copy, then press Paste Screenshot.')
+}
+
+function blobToDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
 }
 
 function Detail({ label, value }: { label: string; value: string }) {

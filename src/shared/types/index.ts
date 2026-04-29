@@ -205,13 +205,14 @@ export type ErrorRecord = BaseEntity & {
   topic_node_id?: string | null
   error_type: string
   error_subtype?: string | null
-  severity?: 'low' | 'medium' | 'high' | 'award_killer'
+  severity?: 'low' | 'medium' | 'high' | 'award_killer' | 'major' | 'minor' | 'speed_risk' | 'cosmetic'
   root_cause: string
   lost_marks_estimate?: number | null
   fix_action?: string | null
   retest_due_at?: string | null
   resolved_at?: string | null
   resolution_attempt_id?: string | null
+  resolution_override_reason?: string | null
   recurrence_count?: number
 }
 
@@ -316,13 +317,18 @@ export type ImportReport = {
 export type DashboardSummary = {
   nextAction: string
   weakPaper?: { paper_number: number; label: string; health: number; reason: string }
+  paperHealth: Array<{ paper_number: number; label: string; health: number; reason: string }>
   dueErrors: number
   dueDrills: number
   reattemptsDue: number
+  reattemptQueue: Array<{ id: string; title?: string; paper_number?: number | null; retest_due_at?: string | null; priority?: Priority }>
   openAwardKillers: number
   attemptsThisWeek: number
   markedAttemptsThisWeek: number
   focusedHoursThisWeek: number
+  focusedHoursToday: number
+  dailyTargetHours: number
+  dailyProgressPercent: number
   questionsReady: number
   totalXp: number
   activeSession?: Session | null
@@ -339,6 +345,12 @@ export const createEntitySchema = z.object({
 
 export const ERROR_TYPES = [
   'concept_gap',
+  'knowledge',
+  'recognition',
+  'execution',
+  'structure',
+  'time',
+  'rigour',
   'setup_failure',
   'algebra_slip',
   'sign_error',

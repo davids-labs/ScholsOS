@@ -1,5 +1,5 @@
 import React from 'react'
-import { AlertTriangle, Archive, CheckCircle2, Flame, Play, ShieldAlert, Timer } from 'lucide-react'
+import { AlertTriangle, Archive, CheckCircle2, Flame, Play, ShieldAlert, Timer, Wrench } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
 
@@ -31,6 +31,28 @@ export default function Dashboard() {
           <Play size={14} />
           Start Next Block
         </button>
+        <button
+          className="button"
+          onClick={() =>
+            api.sessions
+              .start({
+                title: 'Salvage Mode',
+                session_type: 'Salvage Mode',
+                planned_duration_minutes: 30,
+                focus_strictness: 'soft',
+                subtasks: [
+                  { title: 'One due drill or formula recall', target_minutes: 5 },
+                  { title: 'Review one open error and write the fix rule', target_minutes: 8 },
+                  { title: 'Attempt one small sub-question', target_minutes: 12 },
+                  { title: 'Log the output and choose tomorrow first task', target_minutes: 5 }
+                ]
+              })
+              .then(reload)
+          }
+        >
+          <Wrench size={14} />
+          Salvage
+        </button>
       </PageHeader>
 
       <div className="grid gap-4 2xl:grid-cols-[1.25fr_0.75fr]">
@@ -54,6 +76,15 @@ export default function Dashboard() {
               tone="green"
             />
           </div>
+          <div className="border-t border-ghost-850 p-4">
+            <div className="mb-2 flex items-center justify-between text-[12px] text-ghost-400">
+              <span>Daily focused-output progress</span>
+              <span>{(data?.focusedHoursToday ?? 0).toFixed(1)} / {data?.dailyTargetHours ?? 12}h</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded bg-ghost-800">
+              <div className="h-full bg-emerald-400" style={{ width: `${data?.dailyProgressPercent ?? 0}%` }} />
+            </div>
+          </div>
         </div>
 
         <div className="panel p-5">
@@ -73,6 +104,30 @@ export default function Dashboard() {
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="panel overflow-hidden">
+          <div className="panel-header">
+            <div>
+              <div className="text-sm font-semibold text-ghost-100">Reattempt queue</div>
+              <div className="text-[12px] text-ghost-500">Old errors become tomorrow&apos;s first work.</div>
+            </div>
+          </div>
+          <div className="divide-y divide-ghost-850">
+            {data?.reattemptQueue?.length ? (
+              data.reattemptQueue.map((question) => (
+                <div key={question.id} className="flex items-center gap-3 px-4 py-3 text-[13px]">
+                  <span className="badge badge-muted">{question.priority ?? 'P2'}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-ghost-100">{question.title}</div>
+                    <div className="text-[12px] text-ghost-500">P{question.paper_number ?? '-'} · due {question.retest_due_at ?? 'now'}</div>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="px-4 py-10 text-center text-sm text-ghost-500">No retests due yet.</div>
+            )}
+          </div>
+        </div>
+
         <div className="panel">
           <div className="panel-header">
             <div>

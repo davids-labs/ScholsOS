@@ -13,6 +13,7 @@ import {
   Gauge,
   GitBranch,
   Inbox,
+  ListRestart,
   LayoutDashboard,
   Library,
   Play,
@@ -37,6 +38,8 @@ import Settings from './routes/Settings'
 import Questions from './routes/Questions'
 import Triage from './routes/Triage'
 import FoundingDocs from './routes/FoundingDocs'
+import ReattemptQueue from './routes/ReattemptQueue'
+import Codebase from './routes/Codebase'
 
 type NavItem = {
   path: string
@@ -47,7 +50,8 @@ type NavItem = {
 const workspaceItems: NavItem[] = [
   { path: '/', name: 'My Day', icon: LayoutDashboard },
   { path: '/triage', name: 'Inbox / Triage', icon: Inbox },
-  { path: '/sessions', name: 'Now Playing', icon: Timer }
+  { path: '/sessions', name: 'Now Playing', icon: Timer },
+  { path: '/reattempts', name: 'Reattempt Queue', icon: ListRestart }
 ]
 
 const vaultItems: NavItem[] = [
@@ -62,6 +66,7 @@ const vaultItems: NavItem[] = [
 const reviewItems: NavItem[] = [
   { path: '/errors', name: 'Error Ledger', icon: ShieldAlert },
   { path: '/progress', name: 'Analytics', icon: BarChart3 },
+  { path: '/codebase', name: 'Codebase Panel', icon: Wrench },
   { path: '/settings', name: 'Settings', icon: SettingsIcon }
 ]
 
@@ -103,8 +108,10 @@ function CommandMenu({ open, onClose }: { open: boolean; onClose: () => void }) 
     { label: 'Import CSV', icon: Inbox, action: () => navigate('/settings?panel=imports') },
     { label: 'Open Questions', icon: ClipboardList, action: () => navigate('/questions') },
     { label: 'Open Error Ledger', icon: ShieldAlert, action: () => navigate('/errors') },
+    { label: 'Open Reattempt Queue', icon: ListRestart, action: () => navigate('/reattempts') },
     { label: 'Run Morning Kill Test', icon: Flame, action: () => navigate('/drills') },
     { label: 'Open Git Sync', icon: GitBranch, action: () => navigate('/settings?panel=sync') },
+    { label: 'Open Codebase Panel', icon: Wrench, action: () => navigate('/codebase') },
     { label: 'Create backup', icon: Archive, action: () => api.backup.createSnapshot('manual') },
     { label: 'Emergency unlock', icon: Wrench, action: () => api.focus.emergencyUnlock({ reason: 'manual command menu unlock' }) }
   ]
@@ -250,8 +257,12 @@ export default function App() {
       <main className="min-w-0 flex-1 overflow-auto">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/my-day" element={<Dashboard />} />
           <Route path="/triage" element={<Triage />} />
+          <Route path="/inbox" element={<Triage />} />
           <Route path="/sessions" element={<Sessions />} />
+          <Route path="/now-playing" element={<Sessions />} />
           <Route path="/papers" element={<Papers />} />
           <Route path="/questions" element={<Questions />} />
           <Route path="/topics" element={<Topics />} />
@@ -259,7 +270,10 @@ export default function App() {
           <Route path="/materials" element={<Materials />} />
           <Route path="/founding-docs" element={<FoundingDocs />} />
           <Route path="/errors" element={<Errors />} />
+          <Route path="/reattempts" element={<ReattemptQueue />} />
           <Route path="/progress" element={<Progress />} />
+          <Route path="/analytics" element={<Progress />} />
+          <Route path="/codebase" element={<Codebase />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>

@@ -18,6 +18,14 @@
     },
     "types": ["node"]
   },
-  "include": ["src/**/*", "global.d.ts"],
-  "exclude": ["node_modules", "dist"]
+  "include": [
+    "src/main/**/*",
+    "src/preload/**/*",
+    "src/renderer/**/*",
+    "src/shared/constants.ts",
+    "src/shared/ipc.ts",
+    "src/shared/types/index.ts",
+    "global.d.ts"
+  ],
+  "exclude": ["node_modules", "dist", "dist-electron", "src/shared/types/**/*.tsx"]
 }

@@ -63,8 +63,8 @@ export const api = {
       window.schols.invoke<{ bundle: string; file: string }>(IPC_CHANNELS.attempts.exportAiBundle, { id })
   },
   errors: {
-    resolve: (id: string, resolutionAttemptId?: string) =>
-      window.schols.invoke(IPC_CHANNELS.errors.resolve, { id, resolutionAttemptId }),
+    resolve: (id: string, resolutionAttemptId?: string, overrideReason?: string) =>
+      window.schols.invoke(IPC_CHANNELS.errors.resolve, { id, resolutionAttemptId, overrideReason }),
     reopen: (id: string) => window.schols.invoke(IPC_CHANNELS.errors.reopen, { id })
   },
   drills: {

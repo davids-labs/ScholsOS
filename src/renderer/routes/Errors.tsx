@@ -58,7 +58,15 @@ export default function Errors() {
                       <RotateCcw size={14} /> Reopen
                     </button>
                   ) : (
-                    <button className="button" onClick={() => api.errors.resolve(item.id).then(reload)}>
+                    <button
+                      className="button"
+                      onClick={async () => {
+                        const reason = window.prompt('Resolution requires a linked retest attempt or an explicit override reason. What closed this error?')
+                        if (!reason) return
+                        await api.errors.resolve(item.id, undefined, reason)
+                        await reload()
+                      }}
+                    >
                       <CheckCircle2 size={14} /> Resolve
                     </button>
                   )}
