@@ -116,6 +116,7 @@ export interface Question {
   topic_id?: string
   question_type?: string
   clean_latex: string
+  notes?: string
   marks?: number
   difficulty?: number
   tags: string[]

@@ -5242,7 +5242,6 @@ function vaultQuestionMatrix(paper_number) {
     for (let yi = 0; yi < years.length; yi++) {
       const year = years[yi];
       const slot = slots[si];
-      const [qn, sub] = slot.match(/^[^\d]*/) ? [slot, ""] : [slot.replace(/[^0-9a-zA-Z]/g, ""), ""];
       const q = questions.find((qq) => Number(qq.year) === Number(year) && `${qq.question_number}${qq.subquestion ?? ""}` === slot);
       if (q) {
         const attempts = state.attempts.filter((a) => a.question_id === q.id);
@@ -5631,7 +5630,7 @@ function toQuestion(record) {
     paper_id: String(record.paper_id ?? ""),
     paper_number: Number(record.paper_number ?? 0),
     subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
-    year: record.year ? Number(record.year) : void 0,
+    year: record.year ? Number(record.year) : inferYear(record.paper_id, record.source_ref, record.source_document_id, record.title),
     source_type: String(record.source_type ?? "exam"),
     collection_name: record.collection_name ?? void 0,
     question_number: String(record.question_number ?? ""),
@@ -5639,6 +5638,7 @@ function toQuestion(record) {
     topic_id: record.topic_id ?? record.primary_topic_id ?? void 0,
     question_type: record.question_type ?? record.asset_type ?? void 0,
     clean_latex: String(record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ""),
+    notes: record.notes ?? void 0,
     marks: record.marks !== void 0 ? Number(record.marks) : record.marks_available !== void 0 ? Number(record.marks_available) : void 0,
     difficulty: record.difficulty !== void 0 ? Number(record.difficulty) : void 0,
     tags: asList(record.tags).length ? asList(record.tags) : [...asList(record.topic_tags), ...asList(record.technique_tags)],
@@ -5646,6 +5646,13 @@ function toQuestion(record) {
     created_at: record.created_at ?? now(),
     updated_at: record.updated_at ?? now()
   };
+}
+function inferYear(...values) {
+  for (const value of values) {
+    const match = String(value ?? "").match(/\b(19|20)\d{2}\b/);
+    if (match) return Number(match[0]);
+  }
+  return void 0;
 }
 function toDrill(record) {
   return {
@@ -5843,8 +5850,40 @@ function neglectedDays(questions, attempts) {
   if (!latest) return questions.length ? 999 : 0;
   return Math.max(0, Math.floor((Date.now() - latest) / 864e5));
 }
+var questionCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 function questionSort(a, b) {
-  return Number(a.question_number) - Number(b.question_number) || String(a.question_number).localeCompare(String(b.question_number)) || String(a.subquestion ?? "").localeCompare(String(b.subquestion ?? ""));
+  return compareQuestionNumber(a.question_number, b.question_number) || compareQuestionPart(a.subquestion, b.subquestion) || String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || String(a.id).localeCompare(String(b.id));
+}
+function compareQuestionNumber(a, b) {
+  const aNumber = firstNumber(a);
+  const bNumber = firstNumber(b);
+  if (aNumber !== null && bNumber !== null && aNumber !== bNumber) return aNumber - bNumber;
+  if (aNumber !== null && bNumber === null) return -1;
+  if (aNumber === null && bNumber !== null) return 1;
+  return questionCollator.compare(normalizeQuestionToken(a), normalizeQuestionToken(b));
+}
+function compareQuestionPart(a, b) {
+  const left = normalizeQuestionToken(a ?? "");
+  const right = normalizeQuestionToken(b ?? "");
+  if (!left && right) return -1;
+  if (left && !right) return 1;
+  return questionCollator.compare(left, right);
+}
+function firstNumber(value) {
+  const match = String(value ?? "").match(/\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : null;
+}
+function normalizeQuestionToken(value) {
+  return String(value ?? "").trim().toLowerCase().replace(/^q/u, "").replace(/^[\s()[\]._-]+|[\s()[\]._-]+$/gu, "");
+}
+function questionRunKey(question) {
+  const collection = question.year ? `year:${question.year}` : question.collection_name ? `collection:${question.collection_name}` : question.paper_id ? `paper:${question.paper_id}` : "unsorted";
+  return [
+    Number(question.paper_number || 0),
+    question.subject_id || guessSubjectId(question.paper_number),
+    question.source_type || "exam",
+    collection
+  ].join("|");
 }
 function listVaultTopics(filters = {}) {
   const topics = allTopics();
@@ -5883,7 +5922,8 @@ function getTopicDetail(topicId) {
 function getQuestionDetail(questionId) {
   const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId);
   if (!question) throw new Error(`Missing question ${questionId}`);
-  const paperQuestions = state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((item) => item.paper_id === question.paper_id || item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)).sort(questionSort);
+  const currentRunKey = questionRunKey(question);
+  const paperQuestions = state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((item) => questionRunKey(item) === currentRunKey).sort(questionSort);
   const index = paperQuestions.findIndex((item) => item.id === question.id);
   return {
     question,
@@ -6630,7 +6670,7 @@ function registerIpcHandlers(ipcMain2) {
   ipcMain2.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload) => listPaperTree(payload ?? {}));
   ipcMain2.handle(IPC_CHANNELS.vault.questionMatrix, async (_evt, payload) => vaultQuestionMatrix(payload?.paper_number));
   ipcMain2.handle(IPC_CHANNELS.vault.nextQuestion, async () => vaultNextQuestion());
-  ipcMain2.handle(IPC_CHANNELS.vault.topicClusters, async (_evt) => vaultTopicClusters());
+  ipcMain2.handle(IPC_CHANNELS.vault.topicClusters, async () => vaultTopicClusters());
   ipcMain2.handle(IPC_CHANNELS.vault.topics, async (_evt, payload) => listVaultTopics(payload ?? {}));
   ipcMain2.handle(
     IPC_CHANNELS.vault.topicDetail,
@@ -6842,7 +6882,7 @@ function registerIpcHandlers(ipcMain2) {
   );
   ipcMain2.handle(IPC_CHANNELS.examSim.complete, async (_evt, payload) => examSimComplete(payload.simId ?? payload.sim_id ?? payload.id, payload.patch ?? payload));
   ipcMain2.handle(IPC_CHANNELS.examSim.score, async (_evt, payload) => examSimScore(payload.simId ?? payload.sim_id ?? payload.id, payload.marks ?? payload));
-  ipcMain2.handle(IPC_CHANNELS.examSim.generateRepairPack, async (_evt, payload) => {
+  ipcMain2.handle(IPC_CHANNELS.examSim.generateRepairPack, async () => {
     return { ok: true, created: 0 };
   });
   ipcMain2.handle(IPC_CHANNELS.examSim.history, async (_evt, payload) => examSimHistory(payload?.limit ?? 50));

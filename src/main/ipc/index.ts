@@ -119,7 +119,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload: RequestPayload) => listPaperTree(payload ?? {}))
   ipcMain.handle(IPC_CHANNELS.vault.questionMatrix, async (_evt, payload: { paper_number?: number }) => vaultQuestionMatrix(payload?.paper_number))
   ipcMain.handle(IPC_CHANNELS.vault.nextQuestion, async () => vaultNextQuestion())
-  ipcMain.handle(IPC_CHANNELS.vault.topicClusters, async (_evt) => vaultTopicClusters())
+  ipcMain.handle(IPC_CHANNELS.vault.topicClusters, async () => vaultTopicClusters())
   ipcMain.handle(IPC_CHANNELS.vault.topics, async (_evt, payload: RequestPayload) => listVaultTopics(payload ?? {}))
   ipcMain.handle(IPC_CHANNELS.vault.topicDetail, async (_evt, payload: { topicId: string }) =>
     getTopicDetail(payload.topicId)
@@ -324,7 +324,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
   ipcMain.handle(IPC_CHANNELS.examSim.complete, async (_evt, payload: RequestPayload) => examSimComplete(payload.simId ?? payload.sim_id ?? payload.id, payload.patch ?? payload))
   ipcMain.handle(IPC_CHANNELS.examSim.score, async (_evt, payload: RequestPayload) => examSimScore(payload.simId ?? payload.sim_id ?? payload.id, payload.marks ?? payload))
-  ipcMain.handle(IPC_CHANNELS.examSim.generateRepairPack, async (_evt, payload: RequestPayload) => {
+  ipcMain.handle(IPC_CHANNELS.examSim.generateRepairPack, async () => {
     // For now, reuse existing createErrorTallySimple and drill creation heuristics
     // Minimal response: acknowledge and return stub
     return { ok: true, created: 0 }

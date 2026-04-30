@@ -1296,7 +1296,6 @@ export function vaultQuestionMatrix(paper_number?: number) {
     for (let yi = 0; yi < years.length; yi++) {
       const year = years[yi]
       const slot = slots[si]
-      const [qn, sub] = slot.match(/^[^\d]*/) ? [slot, ''] : [slot.replace(/[^0-9a-zA-Z]/g, ''), '']
       const q = questions.find((qq) => Number(qq.year) === Number(year) && `${qq.question_number}${qq.subquestion ?? ''}` === slot)
       if (q) {
         const attempts = state.attempts.filter((a) => a.question_id === q.id)
@@ -1783,7 +1782,7 @@ function toQuestion(record: AnyRecord) {
     paper_id: String(record.paper_id ?? ''),
     paper_number: Number(record.paper_number ?? 0),
     subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
-    year: record.year ? Number(record.year) : undefined,
+    year: record.year ? Number(record.year) : inferYear(record.paper_id, record.source_ref, record.source_document_id, record.title),
     source_type: String(record.source_type ?? 'exam'),
     collection_name: record.collection_name ?? undefined,
     question_number: String(record.question_number ?? ''),
@@ -1791,6 +1790,7 @@ function toQuestion(record: AnyRecord) {
     topic_id: record.topic_id ?? record.primary_topic_id ?? undefined,
     question_type: record.question_type ?? record.asset_type ?? undefined,
     clean_latex: String(record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ''),
+    notes: record.notes ?? undefined,
     marks: record.marks !== undefined ? Number(record.marks) : record.marks_available !== undefined ? Number(record.marks_available) : undefined,
     difficulty: record.difficulty !== undefined ? Number(record.difficulty) : undefined,
     tags: asList(record.tags).length ? asList(record.tags) : [...asList(record.topic_tags), ...asList(record.technique_tags)],
@@ -1798,6 +1798,14 @@ function toQuestion(record: AnyRecord) {
     created_at: record.created_at ?? now(),
     updated_at: record.updated_at ?? now()
   }
+}
+
+function inferYear(...values: unknown[]) {
+  for (const value of values) {
+    const match = String(value ?? '').match(/\b(19|20)\d{2}\b/)
+    if (match) return Number(match[0])
+  }
+  return undefined
 }
 
 function toDrill(record: AnyRecord) {
@@ -2026,12 +2034,61 @@ function neglectedDays(questions: ReturnType<typeof toQuestion>[], attempts: Ret
   return Math.max(0, Math.floor((Date.now() - latest) / 86_400_000))
 }
 
+const questionCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
 function questionSort(a: ReturnType<typeof toQuestion>, b: ReturnType<typeof toQuestion>) {
   return (
-    Number(a.question_number) - Number(b.question_number) ||
-    String(a.question_number).localeCompare(String(b.question_number)) ||
-    String(a.subquestion ?? '').localeCompare(String(b.subquestion ?? ''))
+    compareQuestionNumber(a.question_number, b.question_number) ||
+    compareQuestionPart(a.subquestion, b.subquestion) ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+    String(a.id).localeCompare(String(b.id))
   )
+}
+
+function compareQuestionNumber(a: string, b: string) {
+  const aNumber = firstNumber(a)
+  const bNumber = firstNumber(b)
+  if (aNumber !== null && bNumber !== null && aNumber !== bNumber) return aNumber - bNumber
+  if (aNumber !== null && bNumber === null) return -1
+  if (aNumber === null && bNumber !== null) return 1
+  return questionCollator.compare(normalizeQuestionToken(a), normalizeQuestionToken(b))
+}
+
+function compareQuestionPart(a?: string | null, b?: string | null) {
+  const left = normalizeQuestionToken(a ?? '')
+  const right = normalizeQuestionToken(b ?? '')
+  if (!left && right) return -1
+  if (left && !right) return 1
+  return questionCollator.compare(left, right)
+}
+
+function firstNumber(value: string) {
+  const match = String(value ?? '').match(/\d+(?:\.\d+)?/)
+  return match ? Number(match[0]) : null
+}
+
+function normalizeQuestionToken(value: string) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^q/u, '')
+    .replace(/^[\s()[\]._-]+|[\s()[\]._-]+$/gu, '')
+}
+
+function questionRunKey(question: ReturnType<typeof toQuestion>) {
+  const collection = question.year
+    ? `year:${question.year}`
+    : question.collection_name
+      ? `collection:${question.collection_name}`
+      : question.paper_id
+        ? `paper:${question.paper_id}`
+        : 'unsorted'
+  return [
+    Number(question.paper_number || 0),
+    question.subject_id || guessSubjectId(question.paper_number),
+    question.source_type || 'exam',
+    collection
+  ].join('|')
 }
 
 export function listVaultTopics(filters: AnyRecord = {}) {
@@ -2073,10 +2130,11 @@ export function getTopicDetail(topicId: string) {
 export function getQuestionDetail(questionId: string) {
   const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId)
   if (!question) throw new Error(`Missing question ${questionId}`)
+  const currentRunKey = questionRunKey(question)
   const paperQuestions = state.questions
     .filter((item) => !item.archived_at)
     .map(toQuestion)
-    .filter((item) => item.paper_id === question.paper_id || (item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)))
+    .filter((item) => questionRunKey(item) === currentRunKey)
     .sort(questionSort)
   const index = paperQuestions.findIndex((item) => item.id === question.id)
   return {
