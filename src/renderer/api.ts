@@ -48,8 +48,12 @@ export const api = {
     papers: () => window.schols.invoke<VaultPaper[]>(IPC_CHANNELS.vault.papers),
     paperTree: (filters?: PaperTreeFilters) =>
       window.schols.invoke<PaperTree>(IPC_CHANNELS.vault.paperTree, filters ?? {}),
+    nextQuestion: () => window.schols.invoke(IPC_CHANNELS.vault.nextQuestion),
+    questionMatrix: (paper_number?: number) =>
+      window.schols.invoke(IPC_CHANNELS.vault.questionMatrix, { paper_number }),
     topics: (filters?: Record<string, unknown>) =>
       window.schols.invoke<VaultTopic[]>(IPC_CHANNELS.vault.topics, filters ?? {}),
+    topicClusters: () => window.schols.invoke(IPC_CHANNELS.vault.topicClusters),
     topicDetail: (topicId: string) =>
       window.schols.invoke<TopicDetail>(IPC_CHANNELS.vault.topicDetail, { topicId }),
     questionDetail: (questionId: string) =>
@@ -57,7 +61,9 @@ export const api = {
     similarQuestions: (questionId: string) =>
       window.schols.invoke<VaultQuestion[]>(IPC_CHANNELS.vault.similarQuestions, { questionId }),
     questionDrills: (questionId: string) =>
-      window.schols.invoke(IPC_CHANNELS.vault.questionDrills, { questionId })
+      window.schols.invoke(IPC_CHANNELS.vault.questionDrills, { questionId }),
+    logAttemptWithScreenshot: (payload: Record<string, unknown>) =>
+      window.schols.invoke(IPC_CHANNELS.vault.logAttemptWithScreenshot, payload)
   },
   imports: {
     templates: () => window.schols.invoke<Array<{ name: string; type: string }>>(IPC_CHANNELS.imports.templates),
@@ -114,7 +120,9 @@ export const api = {
     queueDue: (limit?: number) => window.schols.invoke(IPC_CHANNELS.drills.queueDue, { limit }),
     submitResult: (id: string, result: 'pass' | 'fail' | 'shaky', durationSeconds?: number) =>
       window.schols.invoke(IPC_CHANNELS.drills.submitResult, { id, result, durationSeconds }),
-    morningKillTest: () => window.schols.invoke(IPC_CHANNELS.drills.morningKillTest)
+    morningKillTest: () => window.schols.invoke(IPC_CHANNELS.drills.morningKillTest),
+    battleStations: () => window.schols.invoke(IPC_CHANNELS.drills.battleStations),
+    killQueue: () => window.schols.invoke(IPC_CHANNELS.drills.killQueue)
   },
   materials: {
     listForContext: (payload: Record<string, unknown>) =>
@@ -156,6 +164,9 @@ export const api = {
   analytics: {
     dashboard: () => window.schols.invoke<DashboardSummary>(IPC_CHANNELS.analytics.dashboard),
     progress: () => window.schols.invoke<AnalyticsSnapshot>(IPC_CHANNELS.analytics.progress)
+  },
+  tools: {
+    copyToClipboard: (text: string) => window.schols.invoke(IPC_CHANNELS.tools.copyToClipboard, { text })
   },
   backup: {
     createSnapshot: (reason?: string) => window.schols.invoke(IPC_CHANNELS.backup.createSnapshot, { reason }),

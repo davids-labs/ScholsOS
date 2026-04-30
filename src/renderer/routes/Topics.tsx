@@ -62,36 +62,38 @@ export default function Topics() {
 
       <div className="space-y-7">
         {grouped.map(([paperKey, families]) => (
-          <section key={paperKey} className="space-y-5">
-            <div className="flex items-center gap-2 border-b border-ghost-800 pb-2">
+          <details key={paperKey} open className="rounded-md border border-ghost-800 bg-ghost-900">
+            <summary className="flex cursor-pointer list-none items-center gap-2 border-b border-ghost-800 px-4 py-3 text-[12px] uppercase text-ghost-500">
               <BookOpen size={15} className="text-ghost-500" />
-              <div className="chrome-label">{paperLabel(Number(paperKey))}</div>
+              {paperLabel(Number(paperKey))}
+            </summary>
+            <div className="space-y-4 p-4">
+              {families.map(([family, items]) => (
+                <details key={`${paperKey}-${family}`} open className="rounded-md border border-ghost-800 bg-ghost-950 p-4">
+                  <summary className="cursor-pointer list-none text-[12px] uppercase text-ghost-500">{family}</summary>
+                  <div className="mt-3 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                    {items.map((topic) => (
+                      <Link key={topic.id} to={`/topics/${topic.id}`} className="linear-card block p-5">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="grid h-10 w-10 place-items-center rounded-md border border-ghost-800 bg-ghost-950 text-ghost-100">
+                            <Layers size={18} />
+                          </div>
+                          <div className="text-right font-mono text-[11px] leading-5 text-ghost-500">
+                            <div>ROI {formatRoi(topic.roi)}</div>
+                            <div>ROTE {topic.rote_score ?? '--'}</div>
+                          </div>
+                        </div>
+                        <div className="mt-4 text-lg font-semibold text-ghost-100">{topic.topic_name}</div>
+                        <div className="mt-2 line-clamp-2 min-h-10 text-[12px] leading-5 text-ghost-500">
+                          {topic.notes || topicMode(topic.rote_score)}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </details>
+              ))}
             </div>
-            {families.map(([family, items]) => (
-              <section key={`${paperKey}-${family}`}>
-                <div className="chrome-label mb-3">{family}</div>
-                <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                  {items.map((topic) => (
-                    <Link key={topic.id} to={`/topics/${topic.id}`} className="linear-card block p-5">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="grid h-10 w-10 place-items-center rounded-md border border-ghost-800 bg-ghost-950 text-ghost-100">
-                          <Layers size={18} />
-                        </div>
-                        <div className="text-right font-mono text-[11px] leading-5 text-ghost-500">
-                          <div>ROI {formatRoi(topic.roi)}</div>
-                          <div>ROTE {topic.rote_score ?? '--'}</div>
-                        </div>
-                      </div>
-                      <div className="mt-4 text-lg font-semibold text-ghost-100">{topic.topic_name}</div>
-                      <div className="mt-2 line-clamp-2 min-h-10 text-[12px] leading-5 text-ghost-500">
-                        {topic.notes || topicMode(topic.rote_score)}
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </section>
+          </details>
         ))}
         {!grouped.length ? (
           <div className="panel grid min-h-[260px] place-items-center text-center text-sm text-ghost-500">
@@ -104,6 +106,8 @@ export default function Topics() {
 }
 
 function TopicPage({ detail, reload }: { detail: TopicDetail; reload: () => Promise<unknown> }) {
+  const [tab, setTab] = React.useState<'overview' | 'strategy'>('overview')
+
   return (
     <section className="page">
       <PageHeader eyebrow="Topic" title={detail.topic.topic_name}>
@@ -123,48 +127,112 @@ function TopicPage({ detail, reload }: { detail: TopicDetail; reload: () => Prom
         </button>
       </PageHeader>
 
-      <div className="metric-grid mb-4">
-        <Metric label="Questions" value={detail.metrics.questions} />
-        <Metric label="Attempts" value={detail.metrics.attempted} />
-        <Metric label="Errors" value={detail.metrics.errors} />
-        <Metric label="Neglected" value={detail.metrics.neglected_days ?? 0} />
+      <div className="mb-4 flex gap-2">
+        <button className={tab === 'overview' ? 'button-primary' : 'button'} onClick={() => setTab('overview')}>Overview</button>
+        <button className={tab === 'strategy' ? 'button-primary' : 'button'} onClick={() => setTab('strategy')}>Strategy</button>
       </div>
 
-      <details className="linear-card mb-4 p-4">
-        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ghost-100">
-          <Pencil size={15} />
-          Edit Topic
-        </summary>
-        <TopicEditForm detail={detail} reload={reload} />
-      </details>
+      {tab === 'strategy' ? (
+        <StrategyPanel detail={detail} />
+      ) : (
+        <>
+          <div className="metric-grid mb-4">
+            <Metric label="Questions" value={detail.metrics.questions} />
+            <Metric label="Attempts" value={detail.metrics.attempted} />
+            <Metric label="Errors" value={detail.metrics.errors} />
+            <Metric label="Neglected" value={detail.metrics.neglected_days ?? 0} />
+          </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Panel title="Questions">
-          {detail.questions.map((question) => (
-            <Link key={question.id} className="block rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm hover:border-ghost-700" to={`/questions/${question.id}`}>
-              <span className="font-medium text-ghost-100">Q{question.question_number}{question.subquestion ?? ''}</span>
-              <span className="ml-2 text-ghost-500">{question.question_type ?? ''}</span>
-            </Link>
+          <details className="linear-card mb-4 p-4">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ghost-100">
+              <Pencil size={15} />
+              Edit Topic
+            </summary>
+            <TopicEditForm detail={detail} reload={reload} />
+          </details>
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            <Panel title="Questions">
+              {detail.questions.map((question) => (
+                <Link key={question.id} className="block rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm hover:border-ghost-700" to={`/questions/${question.id}`}>
+                  <span className="font-medium text-ghost-100">Q{question.question_number}{question.subquestion ?? ''}</span>
+                  <span className="ml-2 text-ghost-500">{question.question_type ?? ''}</span>
+                </Link>
+              ))}
+            </Panel>
+            <Panel title="Materials">
+              {detail.materials.map((material) => (
+                <div key={material.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{material.title}</div>
+              ))}
+            </Panel>
+            <Panel title="Errors">
+              {detail.errors.map((error) => (
+                <div key={error.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{error.error_type}: {error.comment}</div>
+              ))}
+            </Panel>
+            <Panel title="Drills">
+              {detail.drills.map((drill) => (
+                <div key={drill.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{drill.drill_type}</div>
+              ))}
+            </Panel>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+function StrategyPanel({ detail }: { detail: TopicDetail }) {
+  const rote = detail.topic.rote_score ?? 0
+  const roi = detail.topic.roi ?? 0
+  const roiBand = roi >= 70 ? 'HIGH' : roi >= 40 ? 'MED' : 'LOW'
+  const killStandard = detail.topic.notes ?? 'Kill standard not set yet.'
+  const recommended = strategyActions(rote)
+
+  return (
+    <section className="space-y-4">
+      <div className="linear-card p-5">
+        <div className="mb-2 text-sm font-semibold text-ghost-100">Strategy Assessment</div>
+        <div className="grid gap-2 text-[13px] text-ghost-300">
+          <div>Rote score: <span className="text-ghost-100">{rote}/100</span></div>
+          <div>ROI band: <span className="text-ghost-100">{roiBand}</span></div>
+          <div>Kill standard: <span className="text-ghost-100">{killStandard}</span></div>
+          <div>Current status: <span className="text-ghost-100">Not yet hit kill standard</span></div>
+        </div>
+      </div>
+
+      <div className="linear-card p-5">
+        <div className="mb-3 text-sm font-semibold text-ghost-100">Recommended action</div>
+        <ul className="space-y-2 text-[13px] text-ghost-300">
+          {recommended.map((line) => (
+            <li key={line} className="rounded-md border border-ghost-800 bg-ghost-950 px-3 py-2">{line}</li>
           ))}
-        </Panel>
-        <Panel title="Materials">
-          {detail.materials.map((material) => (
-            <div key={material.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{material.title}</div>
-          ))}
-        </Panel>
-        <Panel title="Errors">
-          {detail.errors.map((error) => (
-            <div key={error.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{error.error_type}: {error.comment}</div>
-          ))}
-        </Panel>
-        <Panel title="Drills">
-          {detail.drills.map((drill) => (
-            <div key={drill.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">{drill.drill_type}</div>
-          ))}
-        </Panel>
+        </ul>
       </div>
     </section>
   )
+}
+
+function strategyActions(rote: number) {
+  if (rote >= 80) {
+    return [
+      'Run 10 flash drills on triggers and definitions (5 min).',
+      'Run 5 timed attempts from recent past papers.',
+      'Move to maintenance once under time.'
+    ]
+  }
+  if (rote >= 50) {
+    return [
+      'Run 6 recall drills focused on method skeletons.',
+      'Attempt 3 past-paper questions under timer.',
+      'Log errors and repair before next retest.'
+    ]
+  }
+  return [
+    'Run 4 derivation drills from first principles.',
+    'Attempt 2 past-paper questions without notes.',
+    'Build a kill-standard checklist before retest.'
+  ]
 }
 
 function TopicEditForm({ detail, reload }: { detail: TopicDetail; reload: () => Promise<unknown> }) {

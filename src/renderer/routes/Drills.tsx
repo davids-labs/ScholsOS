@@ -1,71 +1,199 @@
 import React from 'react'
-import { Dumbbell } from 'lucide-react'
+import { Zap } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
 import { LatexText } from '../LatexText'
-import type { VaultDrill, VaultTopic } from '@shared/types'
+import type { DrillKillQueue, DrillKillQueueItem, DrillTopicStation } from '@shared/types'
+
+type ViewMode = 'battle' | 'kill'
 
 export default function Drills() {
-  const drills = useAsyncData(() => api.entities.list<VaultDrill>('drills'), [])
-  const legacy = useAsyncData(() => api.entities.list<Record<string, unknown>>('drill_items'), [])
-  const topics = useAsyncData(() => api.vault.topics(), [])
-  const [topic, setTopic] = React.useState('')
+  const stations = useAsyncData(() => api.drills.battleStations() as Promise<DrillTopicStation[]>, [])
+  const killQueue = useAsyncData(() => api.drills.killQueue() as Promise<DrillKillQueue>, [])
+  const [view, setView] = React.useState<ViewMode>('battle')
+  const [status, setStatus] = React.useState('')
+  const [showKillTest, setShowKillTest] = React.useState(false)
 
-  const allDrills = React.useMemo(() => {
-    const paperFirst = drills.data ?? []
-    const old = (legacy.data ?? []).map((item) => ({
-      id: String(item.id),
-      parent_question_id: String(item.question_id ?? ''),
-      topic_id: String(item.topic_node_id ?? ''),
-      paper_number: item.paper_number ? Number(item.paper_number) : undefined,
-      subject_id: String(item.subject_id ?? ''),
-      drill_type: String(item.drill_type ?? 'drill'),
-      prompt_latex: String(item.prompt ?? ''),
-      answer_latex: String(item.answer ?? ''),
-      difficulty: item.difficulty ? Number(item.difficulty) : undefined,
-      tags: [],
-      source: String(item.source_type ?? ''),
-      created_at: String(item.created_at),
-      updated_at: String(item.updated_at)
-    }))
-    return [...paperFirst, ...old].filter((item) => !topic || item.topic_id === topic)
-  }, [drills.data, legacy.data, topic])
+  if (stations.loading || killQueue.loading) return <LoadingState />
+  if (stations.error) return <div className="page"><ErrorState message={stations.error} /></div>
+  if (killQueue.error) return <div className="page"><ErrorState message={killQueue.error} /></div>
 
-  if (drills.loading || legacy.loading || topics.loading) return <LoadingState />
-  if (drills.error) return <div className="page"><ErrorState message={drills.error} /></div>
+  const stationRows = (stations.data as DrillTopicStation[] | null) ?? []
+  const queue = killQueue.data as DrillKillQueue | null
+  const killTestItems = showKillTest ? (queue?.items ?? []).slice(0, 5) : []
+  const groupedStations = groupStationsByPaper(stationRows)
+
+  async function copyPrompt(topic: DrillTopicStation) {
+    const prompt = `Generate 20 targeted drills for ${topic.topic_name}. Split into: 10 flash, 6 recall, 4 derivation. Return ONLY CSV with columns: prompt_latex,answer_latex,drill_type,difficulty.`
+    await api.tools.copyToClipboard(prompt)
+    setStatus(`Prompt copied for ${topic.topic_name}`)
+  }
 
   return (
     <section className="page">
-      <PageHeader eyebrow="Drill Bank" title="Campaigns and diagnostics">
-        <select className="select" value={topic} onChange={(event) => setTopic(event.target.value)}>
-          <option value="">All topics</option>
-          {(topics.data as VaultTopic[] | null)?.map((item) => <option key={item.id} value={item.id}>{item.topic_name}</option>)}
-        </select>
+      <PageHeader eyebrow="Drill Bank" title={view === 'battle' ? 'Battle Stations' : 'Kill Queue'}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={view === 'battle' ? 'button-primary' : 'button'} onClick={() => setView('battle')}>Battle Stations</button>
+          <button className={view === 'kill' ? 'button-primary' : 'button'} onClick={() => setView('kill')}>Kill Queue</button>
+        </div>
       </PageHeader>
 
-      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {allDrills.map((drill) => (
-          <div key={drill.id} className="linear-card p-4">
+      {status ? <div className="mb-3 text-[12px] text-ghost-400">{status}</div> : null}
+
+      {view === 'battle' ? (
+        <section className="space-y-4">
+          {groupedStations.map(([paperNumber, rows]) => (
+            <details key={paperNumber} open className="rounded-md border border-ghost-800 bg-ghost-900">
+              <summary className="flex cursor-pointer list-none items-center justify-between border-b border-ghost-800 px-4 py-3 text-[12px] uppercase text-ghost-500">
+                <span>Paper {paperNumber}</span>
+                <span className="font-mono text-[11px] text-ghost-500">{rows.length} topics</span>
+              </summary>
+              <div className="min-w-[960px]">
+                <div className="grid grid-cols-[minmax(240px,1.4fr)_120px_120px_120px_120px_100px_120px] gap-3 border-b border-ghost-800 px-4 py-2 text-[11px] font-semibold uppercase text-ghost-500">
+                  <div>Topic</div>
+                  <div>Flash</div>
+                  <div>Recall</div>
+                  <div>Deriv.</div>
+                  <div>Health</div>
+                  <div>Due</div>
+                  <div>Action</div>
+                </div>
+                {rows.map((station) => {
+                  const due = station.flash_due + station.recall_due + station.derivation_due
+                  return (
+                    <div key={station.topic_id} className="grid grid-cols-[minmax(240px,1.4fr)_120px_120px_120px_120px_100px_120px] items-center gap-3 border-b border-ghost-800 px-4 py-3 text-[13px] text-ghost-200 last:border-b-0 hover:bg-ghost-850">
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold text-ghost-100">{station.topic_name}</div>
+                        <div className="text-[11px] text-ghost-500">{station.topic_family ?? 'Unassigned'}</div>
+                      </div>
+                      <div className="font-mono text-[12px]">{station.flash_mastered}/{station.flash_total}</div>
+                      <div className="font-mono text-[12px]">{station.recall_mastered}/{station.recall_total}</div>
+                      <div className="font-mono text-[12px]">{station.derivation_mastered}/{station.derivation_total}</div>
+                      <div><HealthDots score={station.health_score} /></div>
+                      <div className={due > 0 ? 'font-mono text-[12px] text-amber-200' : 'font-mono text-[12px] text-ghost-500'}>{due}</div>
+                      <div>
+                        {station.needs_generation ? (
+                          <button className="button" onClick={() => copyPrompt(station)}>Generate</button>
+                        ) : (
+                          <span className="text-[11px] text-ghost-500">Ready</span>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </details>
+          ))}
+          {!stationRows.length ? (
+            <div className="grid min-h-[260px] place-items-center text-center text-sm text-ghost-500">
+              Import drill_items.csv to populate battle stations.
+            </div>
+          ) : null}
+        </section>
+      ) : (
+        <section className="space-y-4">
+          <div className="linear-card p-4">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ghost-100">
-              <Dumbbell size={15} />
-              {drill.drill_type}
+              <Zap size={15} />
+              Kill Queue — {queue?.total_due ?? 0} due today
             </div>
-            <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm leading-6 text-ghost-300">
-              <LatexText>{drill.prompt_latex}</LatexText>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <button className="button-primary" onClick={() => setShowKillTest(true)}>
+                Start Kill Test (5)
+              </button>
+              <button className="button" onClick={() => setShowKillTest(false)}>
+                Run Full Queue ({queue?.total_due ?? 0})
+              </button>
             </div>
-            {drill.answer_latex ? (
-              <details className="mt-3 text-[12px] text-ghost-400">
-                <summary>Answer</summary>
-                <div className="mt-2"><LatexText>{drill.answer_latex}</LatexText></div>
-              </details>
-            ) : null}
-            <div className="mt-3 text-[12px] text-ghost-500">
-              {drill.parent_question_id ? `Parent ${drill.parent_question_id}` : drill.topic_id ? `Topic ${drill.topic_id}` : 'Unlinked drill'}
+            <div className="grid gap-3 md:grid-cols-3">
+              <QueueMetric label="Flash" value={queue?.by_type.flash ?? 0} />
+              <QueueMetric label="Recall" value={queue?.by_type.recall ?? 0} />
+              <QueueMetric label="Derivation" value={queue?.by_type.derivation ?? 0} />
             </div>
           </div>
-        ))}
-        {!allDrills.length ? <div className="panel grid min-h-[260px] place-items-center text-center text-sm text-ghost-500">Import drills.csv to populate practice.</div> : null}
-      </div>
+
+          {showKillTest ? (
+            <div className="grid gap-2 lg:grid-cols-5">
+              {killTestItems.map((item) => (
+                <KillQueueCard key={item.id} item={item} onResolve={killQueue.reload} />
+              ))}
+              {!killTestItems.length ? (
+                <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-500 lg:col-span-5">
+                  No due kill-test items.
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
+              {(queue?.items ?? []).map((item) => (
+                <KillQueueCard key={item.id} item={item} onResolve={killQueue.reload} />
+              ))}
+              {!queue?.items?.length ? (
+                <div className="panel grid min-h-[260px] place-items-center text-center text-sm text-ghost-500">
+                  Kill queue clear.
+                </div>
+              ) : null}
+            </div>
+          )}
+        </section>
+      )}
     </section>
   )
+}
+
+function HealthDots({ score }: { score: number }) {
+  const filled = Math.max(0, Math.min(5, Math.round((score / 100) * 5)))
+  return (
+    <div className="flex items-center gap-1">
+      {Array.from({ length: 5 }).map((_, index) => (
+        <span
+          key={index}
+          className={index < filled ? 'h-2 w-2 rounded-full bg-green-400' : 'h-2 w-2 rounded-full bg-ghost-700'}
+        />
+      ))}
+    </div>
+  )
+}
+
+function QueueMetric({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3">
+      <div className="eyebrow">{label}</div>
+      <div className="mt-1 text-2xl font-semibold text-ghost-100">{value}</div>
+    </div>
+  )
+}
+
+function KillQueueCard({ item, onResolve }: { item: DrillKillQueueItem; onResolve: () => void }) {
+  return (
+    <div className="linear-card p-4">
+      <div className="mb-2 flex items-center justify-between text-[12px] text-ghost-500">
+        <span>{item.drill_type}</span>
+        <span>{item.paper_number ? `P${item.paper_number}` : '—'}</span>
+      </div>
+      <div className="min-h-[64px] text-[13px] leading-5 text-ghost-200">
+        <LatexText>{item.prompt}</LatexText>
+      </div>
+      <div className="mt-3 flex gap-1">
+        {(['pass', 'shaky', 'fail'] as const).map((result) => (
+          <button
+            key={result}
+            className={result === 'pass' ? 'button-primary flex-1 px-2' : 'button flex-1 px-2'}
+            onClick={() => api.drills.submitResult(String(item.id), result).then(onResolve)}
+          >
+            {result}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function groupStationsByPaper(rows: DrillTopicStation[]) {
+  const map = new Map<number, DrillTopicStation[]>()
+  for (const row of rows) {
+    const key = row.paper_number ?? 0
+    map.set(key, [...(map.get(key) ?? []), row])
+  }
+  return [...map.entries()].sort(([a], [b]) => a - b)
 }

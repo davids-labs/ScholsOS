@@ -3,18 +3,21 @@ import { Link } from 'react-router-dom'
 import { BookOpen, CalendarDays, Layers, ListRestart, Radar } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
-import type { ActiveWork, AnalyticsSnapshot, PlanBlock, ReattemptItem } from '@shared/types'
+import type { ActiveWork, AnalyticsSnapshot, DashboardSummary, PlanBlock, ReattemptItem } from '@shared/types'
 
 export default function Dashboard() {
   const analytics = useAsyncData(() => api.analytics.progress(), [])
+  const summary = useAsyncData(() => api.analytics.dashboard(), [])
   const reattempts = useAsyncData(() => api.reattempts.list(), [])
   const active = useAsyncData(() => api.activeWork.get(), [])
   const plan = useAsyncData(() => api.plan.listBlocks(todayRange()), [])
 
-  if (analytics.loading || reattempts.loading || active.loading || plan.loading) return <LoadingState />
+  if (analytics.loading || summary.loading || reattempts.loading || active.loading || plan.loading) return <LoadingState />
   if (analytics.error) return <div className="page"><ErrorState message={analytics.error} /></div>
+  if (summary.error) return <div className="page"><ErrorState message={summary.error} /></div>
 
   const snapshot = analytics.data as AnalyticsSnapshot | null
+  const dashboard = summary.data as DashboardSummary | null
   const queue = (reattempts.data as ReattemptItem[] | null) ?? []
   const activeWork = active.data as ActiveWork | null
   const blocks = (plan.data as PlanBlock[] | null) ?? []
@@ -32,10 +35,13 @@ export default function Dashboard() {
         <main className="space-y-4">
           <section className="linear-card p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="chrome-label">Up Next</div>
+              <div className="chrome-label">Next Action</div>
               <Link className="button-ghost" to="/calendar">
                 Calendar <kbd>C</kbd>
               </Link>
+            </div>
+            <div className="mb-3 rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm font-medium text-ghost-100">
+              {dashboard?.nextAction ?? 'Import questions and start the first timed attempt'}
             </div>
             <div className="grid gap-2 md:grid-cols-3">
               {blocks.slice(0, 3).map((block) => (
@@ -77,9 +83,31 @@ export default function Dashboard() {
           </section>
 
           <section className="grid gap-3 md:grid-cols-3">
-            <Fact label="Attempts Today" value={todayAttemptCount(snapshot)} values={attemptSeries(snapshot)} />
-            <Fact label="Recent Errors" value={snapshot?.recentErrors?.length ?? 0} values={errorSeries(snapshot)} />
-            <Fact label="Due Reattempts" value={queue.length} values={[queue.length, snapshot?.reattemptLoad?.overdue ?? 0, snapshot?.reattemptLoad?.dueToday ?? 0]} />
+            <Fact label="Valid Hours Today" value={Math.round((dashboard?.focusedHoursToday ?? 0) * 10) / 10} values={[dashboard?.focusedHoursToday ?? 0, dashboard?.dailyTargetHours ?? 12]} />
+            <Fact label="Due Errors" value={dashboard?.dueErrors ?? 0} values={[dashboard?.dueErrors ?? 0, dashboard?.openAwardKillers ?? 0]} />
+            <Fact label="Due Reattempts" value={dashboard?.reattemptsDue ?? queue.length} values={[queue.length, snapshot?.reattemptLoad?.overdue ?? 0, snapshot?.reattemptLoad?.dueToday ?? 0]} />
+          </section>
+
+          <section className="linear-card p-4">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="chrome-label">Paper Health</div>
+              {dashboard?.weakPaper ? <span className="text-[12px] text-ghost-500">weak: {dashboard.weakPaper.label}</span> : null}
+            </div>
+            <div className="grid gap-2 md:grid-cols-3">
+              {(dashboard?.paperHealth ?? []).map((paper) => (
+                <Link key={paper.paper_number} to={`/papers/${paper.paper_number}`} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 hover:border-ghost-700">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-ghost-100">{paper.label}</span>
+                    <span className="font-mono text-[12px] text-ghost-400">{paper.health}%</span>
+                  </div>
+                  <div className="mt-2 h-1.5 rounded bg-ghost-800">
+                    <div className="h-1.5 rounded bg-linear-blue" style={{ width: `${paper.health}%` }} />
+                  </div>
+                  <div className="mt-2 text-[11px] text-ghost-500">{paper.reason}</div>
+                </Link>
+              ))}
+              {!dashboard?.paperHealth?.length ? <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-500 md:col-span-3">No paper health yet.</div> : null}
+            </div>
           </section>
 
           <section className="grid gap-3 md:grid-cols-4">
@@ -211,19 +239,4 @@ function isNow(block: PlanBlock) {
 
 function timeOnly(value: string) {
   return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
-function todayAttemptCount(snapshot: AnalyticsSnapshot | null) {
-  const today = new Date().toISOString().slice(0, 10)
-  const row = snapshot?.attemptsByDay?.find((item) => item.date === today)
-  if (!row) return 0
-  return row.solved + row.shaky + row.failed + row.abandoned
-}
-
-function attemptSeries(snapshot: AnalyticsSnapshot | null) {
-  return (snapshot?.attemptsByDay ?? []).slice(-10).map((item) => item.solved + item.shaky + item.failed + item.abandoned)
-}
-
-function errorSeries(snapshot: AnalyticsSnapshot | null) {
-  return (snapshot?.errorsByType ?? []).slice(0, 10).map((item) => item.count)
 }

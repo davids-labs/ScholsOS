@@ -33,6 +33,7 @@ export default function Settings() {
   const [templatePreview, setTemplatePreview] = React.useState<{ name: string; content: string } | null>(null)
   const [conflict, setConflict] = React.useState<'skip' | 'update' | 'duplicate'>('skip')
   const [remote, setRemote] = React.useState('')
+  const [backupJson, setBackupJson] = React.useState('')
 
   if (workspace.loading || templates.loading) return <LoadingState />
   if (workspace.error) return <div className="page"><ErrorState message={workspace.error} /></div>
@@ -171,12 +172,28 @@ export default function Settings() {
                 onClick={async () => {
                   const json = await api.backup.exportFull()
                   await navigator.clipboard.writeText(json)
+                  setBackupJson(json)
                   setReport({ exportedToClipboard: true })
                 }}
               >
                 Copy JSON <kbd>J</kbd>
               </button>
+              <button className="button-primary" onClick={() => api.backup.importFull(backupJson).then(setReport)}>
+                Import JSON <kbd>Enter</kbd>
+              </button>
             </div>
+            <textarea
+              className="textarea mt-3 min-h-[120px] w-full font-mono"
+              placeholder="full backup JSON"
+              value={backupJson}
+              onChange={(event) => setBackupJson(event.target.value)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={async (event) => {
+                event.preventDefault()
+                const file = event.dataTransfer.files.item(0)
+                if (file) setBackupJson(await file.text())
+              }}
+            />
             <ReportPanel report={report} compact />
           </div>
         </div>

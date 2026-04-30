@@ -52,7 +52,9 @@ export default function Calendar() {
         <button
           className="button"
           onClick={async () => {
+            const existing = (allBlocks.data as PlanBlock[] | null) ?? []
             for (const block of EXTRACTION_PLAN_SEED) {
+              if (existing.some((item) => item.title === block.title && item.start_at === block.start_at)) continue
               await api.plan.createBlock({ ...block, status: 'planned' })
             }
             await Promise.all([blocks.reload(), allBlocks.reload()])
@@ -63,7 +65,11 @@ export default function Calendar() {
         <button className="button-primary" onClick={() => setImportOpen(true)}>Import CSV <kbd>I</kbd></button>
       </PageHeader>
 
-      <PlanOverview blocks={(allBlocks.data as Array<PlanBlock & { plan_level?: string }> | null) ?? []} />
+      <PlanOverview
+        blocks={(allBlocks.data as Array<PlanBlock & { plan_level?: string }> | null) ?? []}
+        onEdit={(block) => setEditing(block)}
+        onDelete={(block) => api.plan.deleteBlock(block.id).then(() => Promise.all([blocks.reload(), allBlocks.reload()]))}
+      />
 
       <form key={editing?.id ?? 'new'} className="mb-4 grid gap-2 rounded-md border border-ghost-800 bg-ghost-900 p-3 lg:grid-cols-[120px_minmax(220px,1fr)_150px_110px_110px_150px_180px_auto]" onSubmit={saveBlock}>
         <select className="select w-full" name="plan_level" defaultValue={String((editing as PlanBlock & { plan_level?: string } | null)?.plan_level ?? 'block')}>
@@ -136,7 +142,15 @@ export default function Calendar() {
   )
 }
 
-function PlanOverview({ blocks }: { blocks: Array<PlanBlock & { plan_level?: string }> }) {
+function PlanOverview({
+  blocks,
+  onEdit,
+  onDelete
+}: {
+  blocks: Array<PlanBlock & { plan_level?: string }>
+  onEdit: (block: PlanBlock) => void
+  onDelete: (block: PlanBlock) => Promise<unknown>
+}) {
   const highLevel = blocks
     .filter((block) => ['arc', 'reset', 'week'].includes(String(block.plan_level ?? '')))
     .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
@@ -153,6 +167,10 @@ function PlanOverview({ blocks }: { blocks: Array<PlanBlock & { plan_level?: str
               </div>
               <div className="mt-2 font-mono text-[11px] text-ghost-500">{dateOnly(block.start_at)} {'->'} {dateOnly(block.end_at)}</div>
               {block.notes ? <div className="mt-2 line-clamp-2 text-[12px] text-ghost-500">{block.notes}</div> : null}
+              <div className="mt-3 flex gap-2">
+                <button className="button" onClick={() => onEdit(block)}>Edit</button>
+                <button className="button-danger" onClick={() => onDelete(block)}>Delete</button>
+              </div>
             </div>
           ))}
           {!highLevel.length ? <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-500">Seed or import the master plan.</div> : null}
@@ -171,6 +189,7 @@ P2 Mechanics Deep Day,2026-05-12,09:00,21:15,day,topic,TOP-...,Hardest block fir
 
 function PlanCsvImport({ onClose, onImported }: { onClose: () => void; onImported: () => Promise<void> }) {
   const [csvText, setCsvText] = React.useState('')
+  const inputRef = React.useRef<HTMLInputElement | null>(null)
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -193,8 +212,30 @@ function PlanCsvImport({ onClose, onImported }: { onClose: () => void; onImporte
     <div className="fixed inset-0 z-40 bg-black/70 px-4 pt-[8vh]" onMouseDown={onClose}>
       <form className="mx-auto w-full max-w-3xl rounded-md border border-ghost-800 bg-ghost-950 p-4" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
         <div className="chrome-label mb-3">Import Plan CSV</div>
-        <textarea className="textarea min-h-[300px] w-full font-mono" value={csvText} onChange={(event) => setCsvText(event.target.value)} placeholder="title,date,start,end,plan_level,linked_type,linked_id,notes" />
+        <input
+          ref={inputRef}
+          className="hidden"
+          type="file"
+          accept=".csv,text/csv"
+          onChange={async (event) => {
+            const file = event.currentTarget.files?.[0]
+            if (file) setCsvText(await file.text())
+          }}
+        />
+        <textarea
+          className="textarea min-h-[300px] w-full font-mono"
+          value={csvText}
+          onChange={(event) => setCsvText(event.target.value)}
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={async (event) => {
+            event.preventDefault()
+            const file = event.dataTransfer.files.item(0)
+            if (file) setCsvText(await file.text())
+          }}
+          placeholder="title,date,start,end,plan_level,linked_type,linked_id,notes"
+        />
         <div className="mt-4 flex justify-end gap-2">
+          <button className="button" type="button" onClick={() => inputRef.current?.click()}>File</button>
           <button className="button" type="button" onClick={onClose}>Cancel</button>
           <button className="button-primary" type="submit">Import <kbd>Enter</kbd></button>
         </div>

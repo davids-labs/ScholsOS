@@ -15,6 +15,7 @@ import {
   Sigma
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { api, useAsyncData } from '../../api'
 
 type NavItem = {
   path: string
@@ -30,32 +31,31 @@ type NavGroup = {
 
 const navGroups: NavGroup[] = [
   {
-    label: 'Workspace',
+    label: 'Learning',
     items: [
       { path: '/', label: 'Arena', icon: Home, shortcut: 'A' },
+      { path: '/questions', label: 'Question Bank', icon: Sigma, shortcut: 'Q' },
+      { path: '/drills', label: 'Drill Bank', icon: Dumbbell, shortcut: 'D' },
+      { path: '/reattempts', label: 'Reattempts', icon: ListRestart, shortcut: 'R' }
+    ]
+  },
+  {
+    label: 'Management',
+    items: [
+      { path: '/papers', label: 'Papers', icon: BookOpen, shortcut: 'P' },
+      { path: '/topics', label: 'Topics', icon: Layers, shortcut: 'T' },
+      { path: '/materials', label: 'Materials', icon: Library, shortcut: 'M' },
       { path: '/calendar', label: 'Calendar', icon: CalendarDays, shortcut: 'C' },
       { path: '/analytics', label: 'Analytics', icon: BarChart3, shortcut: 'Y' }
     ]
   },
   {
-    label: 'Vaults',
+    label: 'Personal',
     items: [
-      { path: '/papers', label: 'Papers', icon: BookOpen, shortcut: 'P' },
-      { path: '/topics', label: 'Topics', icon: Layers, shortcut: 'T' },
-      { path: '/materials', label: 'Materials', icon: Library, shortcut: 'M' }
-    ]
-  },
-  {
-    label: 'Queues',
-    items: [
-      { path: '/questions', label: 'Question Bank', icon: Sigma, shortcut: 'Q' },
-      { path: '/drills', label: 'Drill Bank', icon: Dumbbell, shortcut: 'D' },
-      { path: '/reattempts', label: 'Reattempts', icon: ListRestart, shortcut: 'R' }
+      { path: '/settings', label: 'Settings', icon: Settings, shortcut: ',' }
     ]
   }
 ]
-
-const settingsItem: NavItem = { path: '/settings', label: 'Settings', icon: Settings, shortcut: ',' }
 
 export function LeftControlPanel({
   collapsed,
@@ -64,6 +64,9 @@ export function LeftControlPanel({
   collapsed: boolean
   onToggle: () => void
 }) {
+  const dashboard = useAsyncData(() => api.analytics.dashboard(), [])
+  const floor = dashboard.data?.paperHealth ?? []
+
   return (
     <aside className={collapsed ? 'control-panel control-panel-collapsed' : 'control-panel'}>
       <div className="flex h-14 items-center gap-3 border-b border-ghost-800 px-3">
@@ -81,24 +84,57 @@ export function LeftControlPanel({
         </button>
       </div>
       <nav className="flex min-h-0 flex-1 flex-col overflow-auto px-2 py-3">
-        <div className="space-y-5">
+        <div className="space-y-6">
           {navGroups.map((group) => (
-            <div key={group.label}>
-              {!collapsed ? <div className="chrome-label mb-2 px-2">{group.label}</div> : null}
+            <details key={group.label} open className="group">
+              {!collapsed ? (
+                <summary className="chrome-label mb-2 cursor-pointer list-none px-2">{group.label}</summary>
+              ) : null}
               <div className="space-y-1">
                 {group.items.map((item) => (
                   <NavRow key={item.path} item={item} collapsed={collapsed} />
                 ))}
               </div>
-            </div>
+            </details>
           ))}
         </div>
-        <div className="mt-auto border-t border-ghost-800 pt-3">
-          <NavRow item={settingsItem} collapsed={collapsed} />
+        <div className="mt-auto space-y-3">
+          {!collapsed ? <FloorStatus rows={floor} /> : null}
         </div>
       </nav>
     </aside>
   )
+}
+
+function FloorStatus({ rows }: { rows: Array<{ paper_number: number; label: string; health: number }> }) {
+  return (
+    <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3">
+      <div className="mb-2 text-[11px] font-semibold uppercase text-ghost-500">Floor Status</div>
+      <div className="space-y-2">
+        {rows.map((paper) => (
+          <NavLink key={paper.paper_number} to={`/questions?paper=${paper.paper_number}`} className="block">
+            <div className="flex items-center justify-between text-[12px] text-ghost-300">
+              <span>P{paper.paper_number}</span>
+              <span>{paper.health}%</span>
+            </div>
+            <div className="mt-1 h-1.5 rounded bg-ghost-800">
+              <div
+                className={healthClass(paper.health)}
+                style={{ width: `${Math.max(6, paper.health)}%` }}
+              />
+            </div>
+          </NavLink>
+        ))}
+        {!rows.length ? <div className="text-[11px] text-ghost-500">No paper health yet.</div> : null}
+      </div>
+    </div>
+  )
+}
+
+function healthClass(health: number) {
+  if (health >= 65) return 'h-1.5 rounded bg-green-400'
+  if (health >= 40) return 'h-1.5 rounded bg-amber-400'
+  return 'h-1.5 rounded bg-red-400'
 }
 
 function NavRow({ item, collapsed }: { item: NavItem; collapsed: boolean }) {

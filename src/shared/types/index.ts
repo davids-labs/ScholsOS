@@ -22,6 +22,9 @@ export type {
 } from './study'
 export type {
   ActiveWork,
+  DrillKillQueue,
+  DrillKillQueueItem,
+  DrillTopicStation,
   PaperTree,
   PaperTreeFilters,
   QuestionDetail,
@@ -374,6 +377,10 @@ export type DashboardSummary = {
   openAwardKillers: number
   attemptsThisWeek: number
   markedAttemptsThisWeek: number
+  errorsResolvedThisWeek?: number
+  mostCommonErrorType?: string
+  bestBlockSummary?: string
+  nextWeekPriority?: string
   focusedHoursThisWeek: number
   focusedHoursToday: number
   dailyTargetHours: number
