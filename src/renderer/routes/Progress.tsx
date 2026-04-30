@@ -47,7 +47,7 @@ export default function Progress() {
             <Metric label="Due today" value={data?.reattemptLoad.dueToday ?? 0} />
             <Metric label="High tally" value={data?.reattemptLoad.highTally ?? 0} />
           </div>
-          <Link className="button-primary mt-4" to="/reattempts">Open Queue</Link>
+          <Link className="button-primary mt-4" to="/reattempts">Open Queue <kbd>R</kbd></Link>
         </Panel>
       </div>
     </section>
@@ -56,7 +56,7 @@ export default function Progress() {
 
 function Panel({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
   return (
-    <section className="panel p-5">
+    <section className="linear-card p-5">
       <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-ghost-100">
         <Icon size={16} />
         {title}

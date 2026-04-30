@@ -36,7 +36,7 @@ export default function Drills() {
 
   return (
     <section className="page">
-      <PageHeader eyebrow="Drills" title="AI-generated practice linked to real questions">
+      <PageHeader eyebrow="Drill Bank" title="Campaigns and diagnostics">
         <select className="select" value={topic} onChange={(event) => setTopic(event.target.value)}>
           <option value="">All topics</option>
           {(topics.data as VaultTopic[] | null)?.map((item) => <option key={item.id} value={item.id}>{item.topic_name}</option>)}
@@ -45,7 +45,7 @@ export default function Drills() {
 
       <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {allDrills.map((drill) => (
-          <div key={drill.id} className="rounded-lg border border-ghost-800 bg-ghost-900 p-4">
+          <div key={drill.id} className="linear-card p-4">
             <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ghost-100">
               <Dumbbell size={15} />
               {drill.drill_type}

@@ -4369,6 +4369,9 @@ function normalizeTagFields(record) {
 }
 function guessSubjectId(paperNumber) {
   if (paperNumber === void 0 || paperNumber === null || paperNumber === "") return "GENERAL";
+  if (Number(paperNumber) === 1) return "XSCH3101";
+  if (Number(paperNumber) === 2) return "XSCH3102";
+  if (Number(paperNumber) === 3) return "XSCH3103";
   return `PAPER_${paperNumber}`;
 }
 function materialTypeFromPath(value) {
@@ -5330,22 +5333,22 @@ function allSubjects() {
   return [...map.values()].sort((a, b) => String(a.paper_number ?? 99).localeCompare(String(b.paper_number ?? 99)) || a.name.localeCompare(b.name));
 }
 function allTopics() {
-  const topics = [...state.topics.map(toTopic)];
-  for (const legacy of state.topic_nodes.map(toTopic)) {
+  const topics = [...state.topics.filter((item) => !item.archived_at).map(toTopic)];
+  for (const legacy of state.topic_nodes.filter((item) => !item.archived_at).map(toTopic)) {
     if (!topics.some((topic) => topic.id === legacy.id)) topics.push(legacy);
   }
   return topics;
 }
 function allDrills() {
-  const drills = [...state.drills.map(toDrill)];
-  for (const legacy of state.drill_items.map(toDrill)) {
+  const drills = [...state.drills.filter((item) => !item.archived_at).map(toDrill)];
+  for (const legacy of state.drill_items.filter((item) => !item.archived_at).map(toDrill)) {
     if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy);
   }
   return drills;
 }
 function allMaterials() {
-  const materials = [...state.materials.map(toMaterial)];
-  for (const attachment of state.resource_attachments.map(toMaterial)) {
+  const materials = [...state.materials.filter((item) => !item.archived_at).map(toMaterial)];
+  for (const attachment of state.resource_attachments.filter((item) => !item.archived_at).map(toMaterial)) {
     if (!materials.some((material) => material.id === attachment.id)) materials.push(attachment);
   }
   return materials;
@@ -5357,9 +5360,10 @@ function listVaultPapers() {
   return state.papers.map(toPaper);
 }
 function listPaperTree(filters = {}) {
-  const questions = state.questions.map(toQuestion);
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion);
   const attempts = state.attempts.map(toAttempt);
   const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)];
+  const materials = allMaterials();
   const filteredQuestions = questions.filter((question) => {
     if (filters.paper_number && Number(question.paper_number) !== Number(filters.paper_number)) return false;
     if (filters.subject_id && question.subject_id !== filters.subject_id) return false;
@@ -5406,11 +5410,16 @@ function listPaperTree(filters = {}) {
   }));
   const questionRows = filteredQuestions.map((question) => {
     const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id);
+    const questionMaterials = materials.filter((material) => material.question_id === question.id);
+    const image = questionMaterials.find((material) => material.material_type === "image");
     return {
       ...question,
       attempt_count: questionAttempts.length,
       error_count: errors.filter((error) => error.question_id === question.id && !error.resolved_at).length,
-      last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result
+      last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result,
+      material_count: questionMaterials.length,
+      image_material_id: image?.id,
+      image_material_title: image?.title
     };
   }).sort(questionSort);
   return { papers, subjects, sources, collections, questions: questionRows };
@@ -5450,7 +5459,7 @@ function listVaultTopics(filters = {}) {
 function getTopicDetail(topicId) {
   const topic = allTopics().find((item) => item.id === topicId);
   if (!topic) throw new Error(`Missing topic ${topicId}`);
-  const questions = state.questions.map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ""));
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ""));
   const drills = allDrills().filter((drill) => drill.topic_id === topic.id || questions.some((question) => question.id === drill.parent_question_id));
   const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.topic_id === topic.id || questions.some((question) => question.id === error.question_id));
   const materials = allMaterials().filter((material) => material.topic_id === topic.id || questions.some((question) => question.id === material.question_id));
@@ -5469,9 +5478,9 @@ function getTopicDetail(topicId) {
   };
 }
 function getQuestionDetail(questionId) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId);
   if (!question) throw new Error(`Missing question ${questionId}`);
-  const paperQuestions = state.questions.map(toQuestion).filter((item) => item.paper_id === question.paper_id || item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)).sort(questionSort);
+  const paperQuestions = state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((item) => item.paper_id === question.paper_id || item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)).sort(questionSort);
   const index = paperQuestions.findIndex((item) => item.id === question.id);
   return {
     question,
@@ -5485,12 +5494,12 @@ function getQuestionDetail(questionId) {
   };
 }
 function listSimilarQuestions(questionId) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId);
   if (!question) return [];
-  return state.questions.map(toQuestion).filter((item) => item.id !== question.id).filter((item) => item.question_type === question.question_type || item.topic_id === question.topic_id || item.tags.some((tag) => question.tags.includes(tag))).slice(0, 20);
+  return state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((item) => item.id !== question.id).filter((item) => item.question_type === question.question_type || item.topic_id === question.topic_id || item.tags.some((tag) => question.tags.includes(tag))).slice(0, 20);
 }
 function listQuestionDrills(questionId) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId);
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId);
   if (!question) return [];
   return allDrills().filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag))).slice(0, 30);
 }
@@ -5549,7 +5558,7 @@ function listReattemptQueueSimple() {
   const today = dayKey();
   const attempts = state.attempts.map(toAttempt);
   const errors = state.error_tallies.map(toErrorTally);
-  return state.questions.map(toQuestion).flatMap((question) => {
+  return state.questions.filter((item) => !item.archived_at).map(toQuestion).flatMap((question) => {
     const latest = attempts.filter((attempt) => attempt.question_id === question.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     const questionErrors = errors.filter((error) => error.question_id === question.id && !error.resolved_at);
     const dueError = questionErrors.find((error) => !error.reattempt_due_at || String(error.reattempt_due_at) <= today);
@@ -5583,7 +5592,7 @@ function listMaterialsForContext(payload) {
 function listPlanBlocks(filters = {}) {
   const start = filters.start_at ? String(filters.start_at) : "";
   const end = filters.end_at ? String(filters.end_at) : "";
-  return state.plan_blocks.filter((block) => !start || String(block.end_at ?? block.start_at) >= start).filter((block) => !end || String(block.start_at) <= end).sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
+  return state.plan_blocks.filter((block) => !block.archived_at).filter((block) => !start || String(block.end_at ?? block.start_at) >= start).filter((block) => !end || String(block.start_at) <= end).sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)));
 }
 function createPlanBlock(payload) {
   return createEntity("plan_blocks", payload);
@@ -5663,7 +5672,7 @@ function abandonActiveSession() {
 function simplifiedAnalytics() {
   const tree = listPaperTree();
   const topics = allTopics();
-  const questions = state.questions.map(toQuestion);
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion);
   const attempts = state.attempts.map(toAttempt);
   const errors = state.error_tallies.map(toErrorTally);
   const errorsByType = Array.from(errors.reduce((acc, error) => acc.set(error.error_type, (acc.get(error.error_type) ?? 0) + error.count), /* @__PURE__ */ new Map())).map(([error_type, count]) => ({ error_type, count }));
@@ -6101,6 +6110,7 @@ var IPC_CHANNELS = {
   materials: {
     listForContext: "materials.listForContext",
     readDataUrl: "materials.readDataUrl",
+    openPath: "materials.openPath",
     chooseAndImport: "materials.chooseAndImport",
     attachClipboardImage: "materials.attachClipboardImage",
     readAttachmentDataUrl: "materials.readAttachmentDataUrl",
@@ -6334,8 +6344,15 @@ function registerIpcHandlers(ipcMain2) {
   ipcMain2.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
     async (_evt, payload) => {
-      const [, base64] = payload.dataUrl.split(",");
-      const buffer = Buffer.from(base64, "base64");
+      let buffer;
+      if (payload.dataUrl) {
+        const [, base64] = payload.dataUrl.split(",");
+        buffer = Buffer.from(base64, "base64");
+      } else {
+        const image = import_electron.clipboard.readImage();
+        if (image.isEmpty()) throw new Error("No screenshot image found on clipboard");
+        buffer = image.toPNG();
+      }
       const hash = import_crypto2.default.createHash("sha256").update(buffer).digest("hex");
       const workspace = getWorkspace();
       const storedPath = import_path2.default.join("materials", "screenshots", `${hash}.png`);
@@ -6360,6 +6377,11 @@ function registerIpcHandlers(ipcMain2) {
   });
   ipcMain2.handle(IPC_CHANNELS.materials.readDataUrl, async (_evt, payload) => {
     return readStoredFileDataUrl(payload.id);
+  });
+  ipcMain2.handle(IPC_CHANNELS.materials.openPath, async (_evt, payload) => {
+    const { fullPath } = resolveStoredFile(payload.id);
+    const result = await import_electron.shell.openPath(fullPath);
+    return { ok: result === "", error: result || void 0 };
   });
   ipcMain2.handle(
     IPC_CHANNELS.materials.link,
@@ -6416,6 +6438,17 @@ function registerIpcHandlers(ipcMain2) {
   );
 }
 function readStoredFileDataUrl(id2) {
+  const { attachment, fullPath } = resolveStoredFile(id2);
+  const buffer = import_fs2.default.readFileSync(fullPath);
+  const mime = String(attachment.mime_type ?? mimeType(import_path2.default.extname(fullPath).toLowerCase()));
+  return {
+    dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
+    mimeType: mime,
+    filename: String(attachment.original_filename ?? attachment.title ?? import_path2.default.basename(fullPath)),
+    filePath: fullPath
+  };
+}
+function resolveStoredFile(id2) {
   const attachment = getEntity("resource_attachments", id2) ?? getEntity("materials", id2);
   if (!attachment) throw new Error(`Missing material ${id2}`);
   const storedPath = String(attachment.stored_path ?? attachment.file_path ?? "");
@@ -6426,13 +6459,7 @@ function readStoredFileDataUrl(id2) {
   if (!import_path2.default.isAbsolute(storedPath) && !fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
     throw new Error("Material path escaped workspace");
   }
-  const buffer = import_fs2.default.readFileSync(fullPath);
-  const mime = String(attachment.mime_type ?? mimeType(import_path2.default.extname(fullPath).toLowerCase()));
-  return {
-    dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
-    mimeType: mime,
-    filename: String(attachment.original_filename ?? attachment.title ?? import_path2.default.basename(fullPath))
-  };
+  return { attachment, fullPath };
 }
 function attachAttemptScreenshot(payload) {
   let buffer;

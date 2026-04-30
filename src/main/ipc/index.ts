@@ -245,9 +245,16 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   })
   ipcMain.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
-    async (_evt, payload: { dataUrl: string; linkedType: string; linkedId: string }) => {
-      const [, base64] = payload.dataUrl.split(',')
-      const buffer = Buffer.from(base64, 'base64')
+    async (_evt, payload: { dataUrl?: string; linkedType: string; linkedId: string }) => {
+      let buffer: Buffer
+      if (payload.dataUrl) {
+        const [, base64] = payload.dataUrl.split(',')
+        buffer = Buffer.from(base64, 'base64')
+      } else {
+        const image = clipboard.readImage()
+        if (image.isEmpty()) throw new Error('No screenshot image found on clipboard')
+        buffer = image.toPNG()
+      }
       const hash = crypto.createHash('sha256').update(buffer).digest('hex')
       const workspace = getWorkspace()
       const storedPath = path.join('materials', 'screenshots', `${hash}.png`)
@@ -272,6 +279,11 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   })
   ipcMain.handle(IPC_CHANNELS.materials.readDataUrl, async (_evt, payload: { id: string }) => {
     return readStoredFileDataUrl(payload.id)
+  })
+  ipcMain.handle(IPC_CHANNELS.materials.openPath, async (_evt, payload: { id: string }) => {
+    const { fullPath } = resolveStoredFile(payload.id)
+    const result = await shell.openPath(fullPath)
+    return { ok: result === '', error: result || undefined }
   })
   ipcMain.handle(IPC_CHANNELS.materials.link, async (_evt, payload: RequestPayload) =>
     createEntity('material_links', {
@@ -328,6 +340,18 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
 }
 
 function readStoredFileDataUrl(id: string) {
+  const { attachment, fullPath } = resolveStoredFile(id)
+  const buffer = fs.readFileSync(fullPath)
+  const mime = String(attachment.mime_type ?? mimeType(path.extname(fullPath).toLowerCase()))
+  return {
+    dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+    mimeType: mime,
+    filename: String(attachment.original_filename ?? attachment.title ?? path.basename(fullPath)),
+    filePath: fullPath
+  }
+}
+
+function resolveStoredFile(id: string) {
   const attachment = getEntity('resource_attachments', id) ?? getEntity('materials', id)
   if (!attachment) throw new Error(`Missing material ${id}`)
   const storedPath = String(attachment.stored_path ?? attachment.file_path ?? '')
@@ -338,13 +362,7 @@ function readStoredFileDataUrl(id: string) {
   if (!path.isAbsolute(storedPath) && !fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
     throw new Error('Material path escaped workspace')
   }
-  const buffer = fs.readFileSync(fullPath)
-  const mime = String(attachment.mime_type ?? mimeType(path.extname(fullPath).toLowerCase()))
-  return {
-    dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
-    mimeType: mime,
-    filename: String(attachment.original_filename ?? attachment.title ?? path.basename(fullPath))
-  }
+  return { attachment, fullPath }
 }
 
 function attachAttemptScreenshot(payload: RequestPayload) {

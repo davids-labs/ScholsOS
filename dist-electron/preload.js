@@ -74,6 +74,7 @@ var IPC_CHANNELS = {
   materials: {
     listForContext: "materials.listForContext",
     readDataUrl: "materials.readDataUrl",
+    openPath: "materials.openPath",
     chooseAndImport: "materials.chooseAndImport",
     attachClipboardImage: "materials.attachClipboardImage",
     readAttachmentDataUrl: "materials.readAttachmentDataUrl",

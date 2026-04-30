@@ -18,7 +18,7 @@
 - Dashboard next action, daily progress, weak paper monitor.
 - Analytics for paper floor, errors, and output heatmap.
 - Codebase panel and release diagnostics.
-- Git sync scaffold and JSON backup/restore.
+- Git sync scaffold and JSON backup/restoree.
 
 ## Not Included
 
@@ -26,3 +26,6 @@
 - Dangerous lockout mode.
 - Perfect multi-device conflict resolution.
 - Full public-product polish.
+
+
+paper first done, other 

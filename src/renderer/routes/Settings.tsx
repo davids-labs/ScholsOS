@@ -2,8 +2,7 @@ import React from 'react'
 import { Archive, ClipboardCopy, Eye, FolderOpen, GitBranch, Upload } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { ErrorState, LoadingState, PageHeader } from '../components'
-import AiExplainCopy from '../components/AiExplainCopy'
-import { ImportEntity } from '@shared/types'
+import type { ImportEntity } from '@shared/types'
 
 const importEntities: ImportEntity[] = [
   'papers',
@@ -22,9 +21,12 @@ const importEntities: ImportEntity[] = [
   'materials_manifest'
 ]
 
+type SettingsTab = 'preferences' | 'data'
+
 export default function Settings() {
   const workspace = useAsyncData(() => api.workspace.get(), [])
   const templates = useAsyncData(() => api.imports.templates(), [])
+  const [tab, setTab] = React.useState<SettingsTab>('data')
   const [entity, setEntity] = React.useState<ImportEntity>('questions')
   const [csvText, setCsvText] = React.useState('')
   const [report, setReport] = React.useState<unknown>(null)
@@ -37,220 +39,217 @@ export default function Settings() {
 
   return (
     <section className="page">
-      <PageHeader eyebrow="Settings" title="Workspace, imports, backups, and Git sync">
+      <PageHeader eyebrow={tab === 'data' ? 'Settings / Data' : 'Settings / Preferences'} title={tab === 'data' ? 'Command Line' : 'App Preferences'}>
         <button className="button" onClick={() => api.workspace.reveal()}>
           <FolderOpen size={14} />
-          Reveal Workspace
+          Reveal <kbd>O</kbd>
         </button>
       </PageHeader>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <div className="panel p-5">
-          <div className="text-sm font-semibold text-ghost-100">Workspace</div>
-          <div className="mt-3 rounded-md border border-ghost-800 bg-ghost-950 p-3 font-mono text-[12px] text-ghost-300">
-            {workspace.data?.path}
-          </div>
-          <div className="mt-3 text-sm text-ghost-400">
-            Storage mode: <span className="text-ghost-100">{workspace.data?.storage_mode}</span>. The app writes local data immediately and writes append-only events for Git sync/rebuild.
-          </div>
-        </div>
+      <div className="mb-4 flex gap-2">
+        <button className={tab === 'data' ? 'button-primary' : 'button'} onClick={() => setTab('data')}>Data <kbd>D</kbd></button>
+        <button className={tab === 'preferences' ? 'button-primary' : 'button'} onClick={() => setTab('preferences')}>Preferences <kbd>P</kbd></button>
+      </div>
 
-        <div className="panel p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-ghost-100">
-            <GitBranch size={16} />
-            Dedicated workspace repo
-          </div>
-          <input
-            className="input mt-4 w-full"
-            placeholder="git@github.com:you/private-schols-workspace.git"
-            value={remote}
-            onChange={(event) => setRemote(event.target.value)}
-          />
-          <div className="mt-3 flex gap-2">
-            <button className="button" onClick={() => api.sync.configureRemote(remote).then(workspace.reload)}>
-              Save Remote
-            </button>
-            <button className="button-primary" onClick={() => api.sync.run().then(setReport)}>
-              Sync Now
-            </button>
-          </div>
-        </div>
+      {tab === 'preferences' ? <Preferences /> : null}
 
-        <div className="panel p-5 xl:col-span-2">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <div className="text-sm font-semibold text-ghost-100">CSV / JSON imports</div>
-              <div className="mt-1 text-[12px] text-ghost-500">
-                Paste CSV, inspect the preview report, choose duplicate handling, then import with a mandatory pre-import backup.
-              </div>
+      {tab === 'data' ? (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <div className="linear-card p-4">
+            <div className="chrome-label">Workspace</div>
+            <div className="mt-3 rounded-md border border-ghost-800 bg-ghost-950 p-3 font-mono text-[12px] text-ghost-300">
+              {workspace.data?.path}
             </div>
-            <div className="flex items-center gap-2">
-              <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity, conflict).then(setReport)}>
-                <Upload size={14} />
-                Choose CSV
+            <div className="mt-3 flex flex-wrap gap-2 text-[12px] text-ghost-500">
+              <span>mode: {workspace.data?.storage_mode}</span>
+            </div>
+          </div>
+
+          <div className="linear-card p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <GitBranch size={15} className="text-ghost-500" />
+              <div className="chrome-label">Git Sync</div>
+            </div>
+            <input
+              className="input w-full"
+              placeholder="git@github.com:you/private-schols-workspace.git"
+              value={remote}
+              onChange={(event) => setRemote(event.target.value)}
+            />
+            <div className="mt-3 flex gap-2">
+              <button className="button" onClick={() => api.sync.configureRemote(remote).then(workspace.reload)}>
+                Save <kbd>G</kbd>
               </button>
-              <AiExplainCopy entity={entity} />
+              <button className="button-primary" onClick={() => api.sync.run().then(setReport)}>
+                Sync <kbd>Y</kbd>
+              </button>
             </div>
           </div>
-          <div className="grid gap-3 lg:grid-cols-[260px_1fr]">
-            <div>
-              <label className="block text-[12px] text-ghost-400">Import type</label>
-              <select className="select mt-1 w-full" value={entity} onChange={(event) => setEntity(event.target.value as ImportEntity)}>
-                {importEntities.map((name) => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
-              <label className="mt-3 block text-[12px] text-ghost-400">Duplicates</label>
-              <select className="select mt-1 w-full" value={conflict} onChange={(event) => setConflict(event.target.value as 'skip' | 'update' | 'duplicate')}>
-                <option value="skip">Skip duplicates</option>
-                <option value="update">Update duplicates</option>
-                <option value="duplicate">Import as new rows</option>
-              </select>
-              <div className="mt-3">
-                <div className="flex items-center gap-2">
-                  <button className="button w-full" onClick={() => api.imports.importCsv(entity, csvText, conflict).then(setReport)}>
-                    Import pasted CSV
-                  </button>
-                  <AiExplainCopy entity={entity} />
-                </div>
-                <button className="button mt-2 w-full" onClick={() => api.imports.previewCsv(entity, csvText).then(setReport)}>
-                  <Eye size={14} />
-                  Preview pasted CSV
+
+          <div className="linear-card p-4 xl:col-span-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="chrome-label">Import Terminal</div>
+              <div className="flex flex-wrap gap-2">
+                <select className="select" value={entity} onChange={(event) => setEntity(event.target.value as ImportEntity)}>
+                  {importEntities.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+                <select className="select" value={conflict} onChange={(event) => setConflict(event.target.value as 'skip' | 'update' | 'duplicate')}>
+                  <option value="skip">skip</option>
+                  <option value="update">update</option>
+                  <option value="duplicate">duplicate</option>
+                </select>
+                <button className="button" onClick={() => api.imports.chooseCsvAndImport(entity, conflict).then(setReport)}>
+                  <Upload size={14} />
+                  File <kbd>F</kbd>
                 </button>
-                <button
-                  className="button mt-2 w-full"
-                  onClick={async () => {
-                    const content = await api.imports.templateContent(`${entity}.csv`)
-                    setCsvText(content.content)
-                    setTemplatePreview(content)
-                    setReport({ loadedTemplate: content.name })
-                  }}
-                >
-                  Load template
+                <button className="button" onClick={() => api.imports.previewCsv(entity, csvText).then(setReport)}>
+                  <Eye size={14} />
+                  Preview <kbd>V</kbd>
+                </button>
+                <button className="button-primary" onClick={() => api.imports.importCsv(entity, csvText, conflict).then(setReport)}>
+                  Commit <kbd>Enter</kbd>
                 </button>
               </div>
             </div>
             <textarea
               className="textarea min-h-[220px] w-full font-mono"
-              placeholder="Paste CSV here..."
+              placeholder="CSV"
               value={csvText}
               onChange={(event) => setCsvText(event.target.value)}
-            />
-          </div>
-          <div className="mt-4 grid gap-3 xl:grid-cols-[1fr_1fr]">
-            <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3">
-              <div className="text-[12px] font-semibold text-ghost-200">Crosslink schema</div>
-              <div className="mt-2 text-[12px] leading-5 text-ghost-500">
-                Import `topic_nodes.csv` first. Then put the topic id into `questions.csv` as `primary_topic_id`. Topic detail also links by `topic_family`, `topic_tags`, and overlapping `technique_tags`.
-              </div>
-            </div>
-            <button
-              className="button h-auto min-h-[68px] justify-start p-3 text-left"
-              onClick={async () => {
-                const content = await api.imports.templateContent('global_import_schema.csv')
-                setTemplatePreview(content)
-                await navigator.clipboard.writeText(content.content)
-                setReport({ copied: content.name, purpose: 'master import planning sheet' })
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={async (event) => {
+                event.preventDefault()
+                const file = event.dataTransfer.files.item(0)
+                if (!file) return
+                const text = await file.text()
+                setCsvText(text)
+                setReport({ file: file.name, bytes: file.size, status: 'loaded' })
               }}
-            >
-              <ClipboardCopy size={14} />
-              Copy global_import_schema.csv
-            </button>
+            />
+            <ReportPanel report={report} />
           </div>
-        </div>
 
-        <div className="panel p-5">
-          <div className="mb-4 text-sm font-semibold text-ghost-100">Templates</div>
-          <div className="grid gap-2">
-            {templates.data?.map((template) => (
+          <div className="linear-card p-4">
+            <div className="chrome-label mb-3">Templates</div>
+            <div className="grid gap-2">
+              {templates.data?.map((template) => (
+                <button
+                  key={template.name}
+                  className="button justify-start"
+                  onClick={async () => {
+                    const content = await api.imports.templateContent(template.name)
+                    await navigator.clipboard.writeText(content.content)
+                    setTemplatePreview(content)
+                    setReport({ copied: template.name })
+                  }}
+                >
+                  <ClipboardCopy size={14} />
+                  {template.name}
+                </button>
+              ))}
+            </div>
+            {templatePreview ? (
+              <pre className="mt-4 max-h-[220px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[11px] leading-5 text-ghost-500">
+                {templatePreview.content}
+              </pre>
+            ) : null}
+          </div>
+
+          <div className="linear-card p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <Archive size={15} className="text-ghost-500" />
+              <div className="chrome-label">Backups</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button className="button" onClick={() => api.backup.createSnapshot('manual').then(setReport)}>
+                Snapshot <kbd>B</kbd>
+              </button>
               <button
-                key={template.name}
-                className="button justify-start"
+                className="button"
                 onClick={async () => {
-                  const content = await api.imports.templateContent(template.name)
-                  await navigator.clipboard.writeText(content.content)
-                  setTemplatePreview(content)
-                  setReport({ copied: template.name })
+                  const json = await api.backup.exportFull()
+                  await navigator.clipboard.writeText(json)
+                  setReport({ exportedToClipboard: true })
                 }}
               >
-                <ClipboardCopy size={14} />
-                {template.name}
+                Copy JSON <kbd>J</kbd>
               </button>
-            ))}
+            </div>
+            <ReportPanel report={report} compact />
           </div>
-          {templatePreview ? (
-            <pre className="mt-4 max-h-[260px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[11px] leading-5 text-ghost-400">
-              {templatePreview.content}
-            </pre>
-          ) : null}
         </div>
-
-        <div className="panel p-5">
-          <div className="mb-4 flex items-center gap-2 text-sm font-semibold text-ghost-100">
-            <Archive size={16} />
-            Backups
-          </div>
-          <div className="flex gap-2">
-            <button className="button" onClick={() => api.backup.createSnapshot('manual').then(setReport)}>
-              Create Snapshot
-            </button>
-            <button
-              className="button"
-              onClick={async () => {
-                const json = await api.backup.exportFull()
-                await navigator.clipboard.writeText(json)
-                setReport({ exportedToClipboard: true })
-              }}
-            >
-              Copy Full JSON
-            </button>
-          </div>
-          <ReportPanel report={report} />
-        </div>
-      </div>
+      ) : null}
     </section>
   )
 }
 
-function ReportPanel({ report }: { report: unknown }) {
+function Preferences() {
+  return (
+    <div className="grid gap-4 xl:grid-cols-3">
+      <PreferenceCard label="Contrast" value="Linear black" />
+      <PreferenceCard label="Timer Sounds" value="Muted" />
+      <PreferenceCard label="Retest Interval" value="1 / 3 / 7 days" />
+    </div>
+  )
+}
+
+function PreferenceCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="linear-card p-4">
+      <div className="chrome-label">{label}</div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="text-sm text-ghost-100">{value}</div>
+        <div className="h-5 w-9 rounded-full border border-ghost-800 bg-ghost-950 p-0.5">
+          <div className="h-3.5 w-3.5 rounded-full bg-ghost-100" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ReportPanel({ report, compact }: { report: unknown; compact?: boolean }) {
   if (!report) {
     return (
-      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
-        Reports appear here.
+      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3 font-mono text-[12px] text-ghost-500">
+        &gt; ready
       </div>
     )
   }
 
   if (isImportPreview(report)) {
     return (
-      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3">
-        <div className="flex flex-wrap gap-2 text-[12px] text-ghost-400">
-          <span>Entity: <strong className="text-ghost-100">{report.entity}</strong></span>
-          <span>Total rows: <strong className="text-ghost-100">{report.totalRows}</strong></span>
-          <span>Missing: <strong className={report.missing.length ? 'text-red-200' : 'text-emerald-200'}>{report.missing.join(', ') || 'none'}</strong></span>
+      <div className="mt-4 rounded-md border border-ghost-800 bg-ghost-950 p-3 font-mono text-[12px] text-ghost-400">
+        <div>&gt; entity: {report.entity}</div>
+        <div>&gt; rows: {report.totalRows}</div>
+        <div className={report.missing.length ? 'text-red-200' : 'text-emerald-200'}>
+          &gt; schema: {report.missing.length ? `missing ${report.missing.join(', ')}` : 'valid'}
         </div>
-        <div className="mt-3 max-h-[260px] overflow-auto">
-          <table className="dense-table">
-            <thead>
-              <tr>
-                {report.headers.slice(0, 8).map((header) => <th key={header}>{header}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {report.rows.slice(0, 8).map((row, index) => (
-                <tr key={index}>
-                  {report.headers.slice(0, 8).map((header) => <td key={header}>{String(row[header] ?? '').slice(0, 80)}</td>)}
+        {!compact ? (
+          <div className="mt-3 max-h-[220px] overflow-auto">
+            <table className="dense-table font-sans">
+              <thead>
+                <tr>
+                  {report.headers.slice(0, 8).map((header) => <th key={header}>{header}</th>)}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {report.rows.slice(0, 8).map((row, index) => (
+                  <tr key={index}>
+                    {report.headers.slice(0, 8).map((header) => <td key={header}>{String(row[header] ?? '').slice(0, 80)}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </div>
     )
   }
 
   return (
-    <pre className="mt-4 max-h-[300px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-400">
+    <pre className="mt-4 max-h-[260px] overflow-auto rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-500">
       {JSON.stringify(report, null, 2)}
     </pre>
   )

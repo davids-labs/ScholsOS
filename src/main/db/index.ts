@@ -296,6 +296,9 @@ function normalizeTagFields(record: AnyRecord) {
 
 function guessSubjectId(paperNumber?: number | string | null) {
   if (paperNumber === undefined || paperNumber === null || paperNumber === '') return 'GENERAL'
+  if (Number(paperNumber) === 1) return 'XSCH3101'
+  if (Number(paperNumber) === 2) return 'XSCH3102'
+  if (Number(paperNumber) === 3) return 'XSCH3103'
   return `PAPER_${paperNumber}`
 }
 
@@ -1444,24 +1447,24 @@ function allSubjects() {
 }
 
 function allTopics() {
-  const topics = [...state.topics.map(toTopic)]
-  for (const legacy of state.topic_nodes.map(toTopic)) {
+  const topics = [...state.topics.filter((item) => !item.archived_at).map(toTopic)]
+  for (const legacy of state.topic_nodes.filter((item) => !item.archived_at).map(toTopic)) {
     if (!topics.some((topic) => topic.id === legacy.id)) topics.push(legacy)
   }
   return topics
 }
 
 function allDrills() {
-  const drills = [...state.drills.map(toDrill)]
-  for (const legacy of state.drill_items.map(toDrill)) {
+  const drills = [...state.drills.filter((item) => !item.archived_at).map(toDrill)]
+  for (const legacy of state.drill_items.filter((item) => !item.archived_at).map(toDrill)) {
     if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy)
   }
   return drills
 }
 
 function allMaterials() {
-  const materials = [...state.materials.map(toMaterial)]
-  for (const attachment of state.resource_attachments.map(toMaterial)) {
+  const materials = [...state.materials.filter((item) => !item.archived_at).map(toMaterial)]
+  for (const attachment of state.resource_attachments.filter((item) => !item.archived_at).map(toMaterial)) {
     if (!materials.some((material) => material.id === attachment.id)) materials.push(attachment)
   }
   return materials
@@ -1476,9 +1479,10 @@ export function listVaultPapers() {
 }
 
 export function listPaperTree(filters: AnyRecord = {}) {
-  const questions = state.questions.map(toQuestion)
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion)
   const attempts = state.attempts.map(toAttempt)
   const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)]
+  const materials = allMaterials()
   const filteredQuestions = questions.filter((question) => {
     if (filters.paper_number && Number(question.paper_number) !== Number(filters.paper_number)) return false
     if (filters.subject_id && question.subject_id !== filters.subject_id) return false
@@ -1528,11 +1532,16 @@ export function listPaperTree(filters: AnyRecord = {}) {
   const questionRows = filteredQuestions
     .map((question) => {
       const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id)
+      const questionMaterials = materials.filter((material) => material.question_id === question.id)
+      const image = questionMaterials.find((material) => material.material_type === 'image')
       return {
         ...question,
         attempt_count: questionAttempts.length,
         error_count: errors.filter((error) => error.question_id === question.id && !error.resolved_at).length,
-        last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result
+        last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result,
+        material_count: questionMaterials.length,
+        image_material_id: image?.id,
+        image_material_title: image?.title
       }
     })
     .sort(questionSort)
@@ -1585,7 +1594,7 @@ export function listVaultTopics(filters: AnyRecord = {}) {
 export function getTopicDetail(topicId: string) {
   const topic = allTopics().find((item) => item.id === topicId)
   if (!topic) throw new Error(`Missing topic ${topicId}`)
-  const questions = state.questions.map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ''))
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ''))
   const drills = allDrills().filter((drill) => drill.topic_id === topic.id || questions.some((question) => question.id === drill.parent_question_id))
   const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.topic_id === topic.id || questions.some((question) => question.id === error.question_id))
   const materials = allMaterials().filter((material) => material.topic_id === topic.id || questions.some((question) => question.id === material.question_id))
@@ -1605,9 +1614,10 @@ export function getTopicDetail(topicId: string) {
 }
 
 export function getQuestionDetail(questionId: string) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId)
   if (!question) throw new Error(`Missing question ${questionId}`)
   const paperQuestions = state.questions
+    .filter((item) => !item.archived_at)
     .map(toQuestion)
     .filter((item) => item.paper_id === question.paper_id || (item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)))
     .sort(questionSort)
@@ -1625,9 +1635,10 @@ export function getQuestionDetail(questionId: string) {
 }
 
 export function listSimilarQuestions(questionId: string) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId)
   if (!question) return []
   return state.questions
+    .filter((item) => !item.archived_at)
     .map(toQuestion)
     .filter((item) => item.id !== question.id)
     .filter((item) => item.question_type === question.question_type || item.topic_id === question.topic_id || item.tags.some((tag) => question.tags.includes(tag)))
@@ -1635,7 +1646,7 @@ export function listSimilarQuestions(questionId: string) {
 }
 
 export function listQuestionDrills(questionId: string) {
-  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId)
   if (!question) return []
   return allDrills()
     .filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag)))
@@ -1706,6 +1717,7 @@ export function listReattemptQueueSimple() {
   const attempts = state.attempts.map(toAttempt)
   const errors = state.error_tallies.map(toErrorTally)
   return state.questions
+    .filter((item) => !item.archived_at)
     .map(toQuestion)
     .flatMap((question) => {
       const latest = attempts.filter((attempt) => attempt.question_id === question.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
@@ -1750,6 +1762,7 @@ export function listPlanBlocks(filters: AnyRecord = {}) {
   const start = filters.start_at ? String(filters.start_at) : ''
   const end = filters.end_at ? String(filters.end_at) : ''
   return state.plan_blocks
+    .filter((block) => !block.archived_at)
     .filter((block) => !start || String(block.end_at ?? block.start_at) >= start)
     .filter((block) => !end || String(block.start_at) <= end)
     .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
@@ -1845,7 +1858,7 @@ export function abandonActiveSession() {
 export function simplifiedAnalytics() {
   const tree = listPaperTree()
   const topics = allTopics()
-  const questions = state.questions.map(toQuestion)
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion)
   const attempts = state.attempts.map(toAttempt)
   const errors = state.error_tallies.map(toErrorTally)
   const errorsByType = Array.from(errors.reduce((acc, error) => acc.set(error.error_type, (acc.get(error.error_type) ?? 0) + error.count), new Map<string, number>())).map(([error_type, count]) => ({ error_type, count }))
