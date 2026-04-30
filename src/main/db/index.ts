@@ -392,6 +392,49 @@ function setupSqlite(workspacePath: string) {
         )
         .run()
     }
+    // Create exam simulation tables for high-fidelity exam workflows
+    sqlite
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS exam_simulations (
+          id TEXT PRIMARY KEY,
+          paper_number INTEGER,
+          year INTEGER,
+          mode TEXT NOT NULL,
+          timer_minutes INTEGER NOT NULL,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          total_marks_available INTEGER,
+          total_marks_awarded INTEGER,
+          floor_threshold INTEGER DEFAULT 65,
+          verdict TEXT,
+          contamination_flag INTEGER DEFAULT 0,
+          notes TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`
+      )
+      .run()
+
+    sqlite
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS exam_simulation_questions (
+          id TEXT PRIMARY KEY,
+          sim_id TEXT NOT NULL,
+          question_id TEXT,
+          question_slot TEXT NOT NULL,
+          question_order INTEGER,
+          started_at TEXT,
+          ended_at TEXT,
+          elapsed_seconds INTEGER,
+          target_seconds INTEGER,
+          status TEXT DEFAULT 'unseen',
+          marks_available INTEGER,
+          marks_awarded INTEGER,
+          created_at TEXT NOT NULL,
+          FOREIGN KEY (sim_id) REFERENCES exam_simulations(id)
+        )`
+      )
+      .run()
     mode = 'sqlite'
   } catch (error) {
     sqlite = null
@@ -811,13 +854,13 @@ export function createSnapshot(reason = 'manual') {
     ? path.join(currentWorkspacePath, 'backups', 'pre-import')
     : reason.startsWith('pre-restore')
       ? path.join(currentWorkspacePath, 'backups', 'pre-restore')
-    : reason.startsWith('pre-paper-first')
-      ? path.join(currentWorkspacePath, 'backups')
-    : reason.startsWith('pre-sync')
-      ? path.join(currentWorkspacePath, 'backups', 'pre-sync')
-      : reason.startsWith('manual')
-        ? path.join(currentWorkspacePath, 'backups', 'manual')
-        : path.join(currentWorkspacePath, 'backups', 'daily')
+      : reason.startsWith('pre-paper-first')
+        ? path.join(currentWorkspacePath, 'backups')
+        : reason.startsWith('pre-sync')
+          ? path.join(currentWorkspacePath, 'backups', 'pre-sync')
+          : reason.startsWith('manual')
+            ? path.join(currentWorkspacePath, 'backups', 'manual')
+            : path.join(currentWorkspacePath, 'backups', 'daily')
   ensureDir(dir)
   const file = path.join(dir, `${reason}-${stamp}.json`)
   const snapshot = {
@@ -963,6 +1006,10 @@ export function completeSession(sessionId: string, summary?: string) {
 export function startAttempt(payload: AnyRecord) {
   const question = getEntity('questions', payload.question_id)
   if (!question) throw new Error('Question is required')
+  const existing = state.attempts.find(
+    (attempt) => attempt.question_id === payload.question_id && attempt.status === 'Running'
+  )
+  if (existing) return existing
   const attemptCount = state.attempts.filter((attempt) => attempt.question_id === payload.question_id).length
   const attempt = createEntity('attempts', {
     question_id: payload.question_id,
@@ -988,8 +1035,10 @@ export function markAttempt(attemptId: string, patch: AnyRecord) {
     (attempt.started_at ? Math.max(0, Math.round((new Date(endedAt).getTime() - new Date(attempt.started_at).getTime()) / 1000)) : null)
   const marks = Number(patch.marks_available ?? attempt.marks_available ?? 0)
   const score = patch.score_raw !== undefined && marks > 0 ? Math.round((Number(patch.score_raw) / marks) * 100) : patch.score_percent
+  const result = patch.result ?? attempt.result
   const updated = updateEntity('attempts', attemptId, {
     ...patch,
+    result,
     ended_at: endedAt,
     duration_seconds: duration,
     score_percent: score ?? null,
@@ -1006,7 +1055,9 @@ export function markAttempt(attemptId: string, patch: AnyRecord) {
     notes: patch.notes ?? null,
     title: `Marking for ${attempt.title ?? attempt.id}`
   })
-  const reattemptDue = score !== undefined && Number(score) < 70
+  const reattemptDue =
+    ['shaky', 'failed', 'abandoned'].includes(String(result)) ||
+    (score !== undefined && Number(score) < 70)
   updateEntity('questions', attempt.question_id, {
     status: reattemptDue ? 'Reattempt Due' : 'Marked',
     retest_due_at: reattemptDue ? addDays(2) : null
@@ -1029,7 +1080,7 @@ export function exportAiBundle(attemptId: string) {
 - Target time: ${attempt.time_target_seconds ?? question?.target_duration_seconds ?? 'unknown'} seconds
 
 ## Question Text
-${question?.clean_text ?? question?.raw_text ?? question?.prompt_text ?? 'Paste question text here.'}
+${question?.clean_latex ?? question?.clean_text ?? question?.raw_text ?? question?.prompt_text ?? 'Paste question text here.'}
 
 ## My Attempt
 Paste or describe the attempt here. If a scan is attached in Schols OS, refer to it by filename.
@@ -1044,6 +1095,7 @@ Mark brutally as a strict Schols examiner. Return:
 6. Minimal drill to prevent recurrence.
 7. JSON block matching the Schols OS AI feedback schema.`
   const file = path.join(currentWorkspacePath, 'exports', 'ai_handoff_bundles', `${attempt.id}.md`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, bundle, 'utf8')
   appendActivity('attempts', attemptId, 'ai_bundle.exported', { file })
   return { bundle, file }
@@ -1106,6 +1158,384 @@ export function queueDueDrills(limit = 20) {
     .slice(0, limit)
 }
 
+export function drillsBattleStations() {
+  const today = dayKey()
+  const topics = allTopics()
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion)
+  const drillItems = state.drill_items.filter((item) => !item.archived_at)
+  const legacyDrills = state.drills.filter((item) => !item.archived_at)
+
+  const topicQuestions = new Map<string, Set<string>>()
+  for (const topic of topics) {
+    const ids = new Set(
+      questions
+        .filter(
+          (question) =>
+            question.topic_id === topic.id ||
+            question.tags.includes(topic.topic_name) ||
+            question.tags.includes(topic.topic_family ?? '')
+        )
+        .map((question) => question.id)
+    )
+    topicQuestions.set(topic.id, ids)
+  }
+
+  const typeKey = (value: unknown) => {
+    const raw = String(value ?? 'flash').toLowerCase()
+    if (raw.includes('deriv')) return 'derivation'
+    if (raw.includes('recall')) return 'recall'
+    return 'flash'
+  }
+
+  const tally = (items: Array<Record<string, any>>) => {
+    const counts = { flash: 0, recall: 0, derivation: 0 }
+    for (const item of items) counts[typeKey(item.drill_type ?? item.format)] += 1
+    return counts
+  }
+
+  return topics
+    .map((topic) => {
+      const questionIds = topicQuestions.get(topic.id) ?? new Set<string>()
+      const items = drillItems.filter(
+        (item) => item.topic_node_id === topic.id || (item.question_id && questionIds.has(String(item.question_id)))
+      )
+      const legacy = legacyDrills.filter(
+        (item) => item.topic_id === topic.id || (item.parent_question_id && questionIds.has(String(item.parent_question_id)))
+      )
+
+      const totals = tally([...items, ...legacy])
+      const due = tally(items.filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today))
+      const mastered = tally(items.filter((item) => Number(item.streak ?? 0) >= 3))
+      const totalCount = totals.flash + totals.recall + totals.derivation
+      const masteredCount = mastered.flash + mastered.recall + mastered.derivation
+      const health_score = totalCount ? Math.round((masteredCount / totalCount) * 100) : 0
+      return {
+        topic_id: topic.id,
+        topic_name: topic.topic_name,
+        paper_number: topic.paper_number,
+        topic_family: topic.topic_family,
+        rote_score: topic.rote_score,
+        flash_total: totals.flash,
+        flash_mastered: mastered.flash,
+        flash_due: due.flash,
+        recall_total: totals.recall,
+        recall_mastered: mastered.recall,
+        recall_due: due.recall,
+        derivation_total: totals.derivation,
+        derivation_mastered: mastered.derivation,
+        derivation_due: due.derivation,
+        health_score,
+        needs_generation: totals.flash === 0 || totals.recall === 0 || totals.derivation === 0
+      }
+    })
+    .sort((a, b) => (a.paper_number ?? 99) - (b.paper_number ?? 99) || a.topic_name.localeCompare(b.topic_name))
+}
+
+export function drillsKillQueue() {
+  const today = dayKey()
+  const topics = allTopics()
+  const topicById = new Map(topics.map((topic) => [topic.id, topic]))
+  const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion)
+  const questionById = new Map(questions.map((question) => [question.id, question]))
+  const dueItems = state.drill_items.filter(
+    (item) => !item.archived_at && (!item.next_due_at || String(item.next_due_at).slice(0, 10) <= today)
+  )
+
+  const by_type = { flash: 0, recall: 0, derivation: 0 }
+  const by_paper: Record<string, number> = {}
+  const items = dueItems.map((item) => {
+    const drill_type = String(item.drill_type ?? 'flash')
+    const type = drill_type.toLowerCase().includes('deriv')
+      ? 'derivation'
+      : drill_type.toLowerCase().includes('recall')
+        ? 'recall'
+        : 'flash'
+    by_type[type] += 1
+
+    const topic = item.topic_node_id ? topicById.get(String(item.topic_node_id)) : undefined
+    const question = item.question_id ? questionById.get(String(item.question_id)) : undefined
+    const paperNumber = topic?.paper_number ?? question?.paper_number
+    if (paperNumber !== undefined) {
+      const key = String(paperNumber)
+      by_paper[key] = (by_paper[key] ?? 0) + 1
+    }
+
+    return {
+      id: String(item.id),
+      prompt: String(item.prompt ?? ''),
+      drill_type,
+      topic_name: topic?.topic_name ?? undefined,
+      paper_number: paperNumber,
+      next_due_at: item.next_due_at ?? undefined
+    }
+  })
+
+  return {
+    total_due: items.length,
+    by_type,
+    by_paper,
+    items
+  }
+}
+
+// Vault helpers for Question Bank: matrix, next question, topic clusters
+export function vaultQuestionMatrix(paper_number?: number) {
+  const questions = state.questions.filter((q) => !q.archived_at && (paper_number == null || Number(q.paper_number) === Number(paper_number)))
+  if (!questions.length) return { years: [], slots: [], cells: [] }
+  const yearsSet = new Set<number>()
+  const slotsSet = new Set<string>()
+  for (const q of questions) {
+    if (q.year) yearsSet.add(Number(q.year))
+    const slot = `${q.question_number ?? '?'}${q.subquestion ?? ''}`
+    slotsSet.add(slot)
+  }
+  const years = Array.from(yearsSet).sort((a, b) => a - b)
+  const slots = Array.from(slotsSet).sort()
+  const cells: any[][] = slots.map(() => years.map(() => ({ year: null, question_number: null, subquestion: null, question_id: null, last_result: null, attempt_count: 0, error_count: 0, retest_due_at: null, topic_name: null, priority_score: 0 })))
+  for (let si = 0; si < slots.length; si++) {
+    for (let yi = 0; yi < years.length; yi++) {
+      const year = years[yi]
+      const slot = slots[si]
+      const [qn, sub] = slot.match(/^[^\d]*/) ? [slot, ''] : [slot.replace(/[^0-9a-zA-Z]/g, ''), '']
+      const q = questions.find((qq) => Number(qq.year) === Number(year) && `${qq.question_number}${qq.subquestion ?? ''}` === slot)
+      if (q) {
+        const attempts = state.attempts.filter((a) => a.question_id === q.id)
+        const lastAttempt = attempts.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))[attempts.length - 1]
+        const last_result = lastAttempt ? lastAttempt.result ?? null : null
+        const error_count = state.errors.filter((e) => e.question_id === q.id && e.status !== 'Resolved').length
+        cells[si][yi] = {
+          year,
+          question_number: q.question_number,
+          subquestion: q.subquestion ?? null,
+          question_id: q.id,
+          last_result,
+          attempt_count: attempts.length,
+          error_count,
+          retest_due_at: q.retest_due_at ?? null,
+          topic_name: q.topic_family ?? null,
+          priority_score: q.priority_score ?? 0
+        }
+      } else {
+        cells[si][yi] = {
+          year,
+          question_number: null,
+          subquestion: null,
+          question_id: null,
+          last_result: null,
+          attempt_count: 0,
+          error_count: 0,
+          retest_due_at: null,
+          topic_name: null,
+          priority_score: 0
+        }
+      }
+    }
+  }
+  return { years, slots, cells }
+}
+
+export function vaultNextQuestion() {
+  // Simple heuristic: prefer Reattempt Due > never attempted > shaky > failed > others
+  const candidates = state.questions.filter((q) => !q.archived_at)
+  function score(q: any) {
+    let s = 0
+    if (q.retest_due_at) s += 100
+    const attempts = state.attempts.filter((a) => a.question_id === q.id)
+    const last = attempts[attempts.length - 1]
+    if (!last) s += 50
+    if (last && last.result === 'failed') s += 80
+    if (last && last.result === 'shaky') s += 40
+    const paperHealth = 50
+    s += (100 - paperHealth) * 0.4
+    const roi = Number(q.roi_score ?? 50)
+    s += roi * 0.2
+    return s
+  }
+  const picked = candidates.map((q) => ({ q, score: score(q) })).sort((a, b) => b.score - a.score)[0]
+  return picked ? { question: picked.q, score: Math.round(picked.score) } : null
+}
+
+export function vaultTopicClusters() {
+  const map: Record<string, any[]> = {}
+  for (const q of state.questions) {
+    const key = q.topic_family ?? q.domain_tag ?? 'Ungrouped'
+    map[key] = map[key] || []
+    map[key].push({ id: q.id, title: q.title ?? `${q.year} P${q.paper_number} Q${q.question_number}${q.subquestion ?? ''}`, last_result: null })
+  }
+  return Object.keys(map).map((k) => ({ topic_family: k, questions: map[k] }))
+}
+
+export function vaultLogAttemptWithScreenshot(payload: AnyRecord) {
+  // payload: { question_id, result, time_spent_seconds, dataUrl, notes }
+  const attempt = createEntity('attempts', {
+    question_id: payload.question_id,
+    mode: 'exam_simulation',
+    status: 'Marked',
+    started_at: now(),
+    ended_at: now(),
+    duration_seconds: Number(payload.time_spent_seconds ?? 0),
+    result: payload.result ?? 'failed',
+    marks_available: payload.marks_available ?? null,
+    score_raw: payload.score_raw ?? null,
+    notes: payload.notes ?? null
+  })
+  if (payload.dataUrl) {
+    const m = String(payload.dataUrl).match(/^data:(.+);base64,(.*)$/)
+    if (m) {
+      const mime = m[1]
+      const base64 = m[2]
+      const buffer = Buffer.from(base64, 'base64')
+      const hash = crypto.createHash('sha256').update(buffer).digest('hex')
+      const ext = mime === 'image/png' ? '.png' : mime === 'image/jpeg' ? '.jpg' : '.bin'
+      const workspace = getWorkspace()
+      const storedPath = path.join('materials', 'screenshots', `${hash}${ext}`)
+      const fullPath = path.join(workspace.path, storedPath)
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true })
+      if (!fs.existsSync(fullPath)) fs.writeFileSync(fullPath, buffer)
+      const attachment = createEntity('resource_attachments', {
+        original_filename: `${hash}${ext}`,
+        stored_path: storedPath,
+        file_path: storedPath,
+        mime_type: mime,
+        hash,
+        size_bytes: buffer.length,
+        linked_entity_type: 'attempt',
+        linked_entity_id: attempt.id,
+        title: 'Attempt screenshot'
+      })
+      const att = createEntity('attempt_attachments', {
+        attempt_id: attempt.id,
+        question_id: payload.question_id,
+        file_path: storedPath,
+        file_type: 'image',
+        attachment_id: attachment.id,
+        title: 'Attempt screenshot'
+      })
+      updateEntity('attempts', attempt.id, { attachment_id: att.id })
+    }
+  }
+  return attempt
+}
+
+// --- Exam Simulation helpers -------------------------------------------------
+export function examSimLaunch(payload: AnyRecord) {
+  const simId = id('SIM')
+  const record = {
+    id: simId,
+    paper_number: payload.paper_number ?? null,
+    year: payload.year ?? null,
+    mode: payload.mode ?? 'past_paper',
+    timer_minutes: Number(payload.timer_minutes ?? 126),
+    started_at: now(),
+    ended_at: null,
+    total_marks_available: payload.total_marks_available ?? null,
+    total_marks_awarded: null,
+    floor_threshold: payload.floor_threshold ?? 65,
+    verdict: null,
+    contamination_flag: payload.contamination_flag ? 1 : 0,
+    notes: payload.notes ?? null,
+    created_at: now(),
+    updated_at: now()
+  }
+
+  if (sqlite) {
+    const insert = sqlite.prepare(
+      `INSERT INTO exam_simulations (id,paper_number,year,mode,timer_minutes,started_at,ended_at,total_marks_available,total_marks_awarded,floor_threshold,verdict,contamination_flag,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    )
+    insert.run(
+      record.id,
+      record.paper_number,
+      record.year,
+      record.mode,
+      record.timer_minutes,
+      record.started_at,
+      record.ended_at,
+      record.total_marks_available,
+      record.total_marks_awarded,
+      record.floor_threshold,
+      record.verdict,
+      record.contamination_flag,
+      record.notes,
+      record.created_at,
+      record.updated_at
+    )
+    // optionally insert questions
+    if (Array.isArray(payload.questions)) {
+      const qInsert = sqlite.prepare(
+        `INSERT INTO exam_simulation_questions (id,sim_id,question_id,question_slot,question_order,started_at,ended_at,elapsed_seconds,target_seconds,status,marks_available,marks_awarded,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      )
+      for (const [idx, q] of payload.questions.entries()) {
+        const qid = id('ESQ')
+        qInsert.run(qid, simId, q.question_id ?? null, q.question_slot ?? String(idx + 1), idx + 1, null, null, null, q.target_seconds ?? null, 'unseen', q.marks_available ?? null, null, now())
+      }
+    }
+    return { ok: true, simId }
+  }
+
+  // fallback: persist to workspace as a simple JSON file
+  try {
+    const file = path.join(currentWorkspacePath || '.', 'exam_simulations', `${simId}.json`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify(record, null, 2), 'utf8')
+    return { ok: true, simId }
+  } catch (err) {
+    throw new Error(String(err))
+  }
+}
+
+export function examSimUpdateQuestion(simId: string, payload: AnyRecord) {
+  if (!sqlite) throw new Error('SQLite required for examSim operations')
+  const setParts: string[] = []
+  const params: any[] = []
+  for (const [k, v] of Object.entries(payload)) {
+    setParts.push(`${k} = ?`)
+    params.push(v)
+  }
+  params.push(payload.id ?? payload.question_row_id)
+  const sql = `UPDATE exam_simulation_questions SET ${setParts.join(', ')}, created_at = created_at WHERE id = ?`
+  sqlite.prepare(sql).run(...params)
+  return { ok: true }
+}
+
+export function examSimComplete(simId: string, patch: AnyRecord) {
+  if (!sqlite) throw new Error('SQLite required for examSim operations')
+  const nowTs = now()
+  const stmt = sqlite.prepare(
+    `UPDATE exam_simulations SET ended_at = ?, total_marks_awarded = ?, total_marks_available = ?, verdict = ?, updated_at = ? WHERE id = ?`
+  )
+  stmt.run(patch.ended_at ?? nowTs, patch.total_marks_awarded ?? null, patch.total_marks_available ?? null, patch.verdict ?? null, nowTs, simId)
+  return { ok: true }
+}
+
+export function examSimHistory(limit = 50) {
+  if (!sqlite) return []
+  const rows = sqlite.prepare(`SELECT * FROM exam_simulations ORDER BY started_at DESC LIMIT ?`).all(limit)
+  return rows
+}
+
+export function examSimResume(simId: string) {
+  if (!sqlite) return null
+  const sim = sqlite.prepare(`SELECT * FROM exam_simulations WHERE id = ?`).get(simId)
+  if (!sim) return null
+  const questions = sqlite.prepare(`SELECT * FROM exam_simulation_questions WHERE sim_id = ? ORDER BY question_order ASC`).all(simId)
+  return { sim, questions }
+}
+
+export function examSimScore(simId: string, marks: Array<{ question_row_id: string; marks_awarded: number; marks_available?: number }>) {
+  if (!sqlite) throw new Error('SQLite required for examSim operations')
+  const updateQ = sqlite.prepare(`UPDATE exam_simulation_questions SET marks_awarded = ?, marks_available = ? WHERE id = ?`)
+  let totalAwarded = 0
+  let totalAvailable = 0
+  for (const m of marks) {
+    updateQ.run(m.marks_awarded ?? null, m.marks_available ?? null, m.question_row_id)
+    totalAwarded += Number(m.marks_awarded ?? 0)
+    totalAvailable += Number(m.marks_available ?? 0)
+  }
+  const verdict = totalAvailable > 0 && Math.round((totalAwarded / totalAvailable) * 100) >= 65 ? 'cleared' : 'below_floor'
+  sqlite.prepare(`UPDATE exam_simulations SET total_marks_awarded = ?, total_marks_available = ?, verdict = ?, updated_at = ? WHERE id = ?`).run(totalAwarded, totalAvailable, verdict, now(), simId)
+  return { ok: true, totalAwarded, totalAvailable, verdict }
+}
+
 export function submitDrillResult(drillItemId: string, result: 'pass' | 'fail' | 'shaky', durationSeconds?: number) {
   const item = getEntity('drill_items', drillItemId)
   if (!item) throw new Error('Missing drill item')
@@ -1157,6 +1587,29 @@ export function dashboardSummary(): DashboardSummary {
     .filter((session) => session.date === today || String(session.created_at ?? '').startsWith(today))
     .reduce((sum, session) => sum + Number(session.actual_duration_minutes ?? 0), 0)
   const dailyTargetHours = 12
+  const resolvedThisWeek = [...state.error_tallies, ...state.errors]
+    .filter((error) => error.resolved_at && String(error.resolved_at) >= weekIso).length
+  const recentErrors = [...state.error_tallies, ...state.errors]
+    .filter((error) => String(error.created_at ?? '') >= weekIso)
+  const mostCommonErrorType = Object.entries(
+    recentErrors.reduce((acc, error) => {
+      const key = String(error.error_type ?? 'unknown')
+      acc[key] = (acc[key] ?? 0) + 1
+      return acc
+    }, {} as Record<string, number>)
+  ).sort((a, b) => b[1] - a[1])[0]?.[0]
+  const minutesByDay = state.sessions
+    .filter((session) => String(session.created_at ?? '') >= weekIso)
+    .reduce((acc, session) => {
+      const key = String(session.created_at ?? '').slice(0, 10)
+      acc[key] = (acc[key] ?? 0) + Number(session.actual_duration_minutes ?? 0)
+      return acc
+    }, {} as Record<string, number>)
+  const bestBlockDay = Object.entries(minutesByDay).sort((a, b) => b[1] - a[1])[0]
+  const bestBlockSummary = bestBlockDay ? `${bestBlockDay[0]} — ${Math.round(bestBlockDay[1])} min` : 'No sessions logged'
+  const nextWeekPriority = weak?.label && mostCommonErrorType
+    ? `${weak.label} + ${mostCommonErrorType}`
+    : weak?.label ?? mostCommonErrorType ?? 'Focus on weakest paper'
   const nextAction =
     activeSession?.title ??
     (dueErrors.length
@@ -1184,6 +1637,10 @@ export function dashboardSummary(): DashboardSummary {
     openAwardKillers: state.errors.filter((error) => error.severity === 'award_killer' && !['Resolved', 'Archived'].includes(error.status)).length,
     attemptsThisWeek: attemptsThisWeek.length,
     markedAttemptsThisWeek: marked.length,
+    errorsResolvedThisWeek: resolvedThisWeek,
+    mostCommonErrorType,
+    bestBlockSummary,
+    nextWeekPriority,
     focusedHoursThisWeek:
       state.sessions
         .filter((session) => String(session.created_at) >= weekIso)
@@ -1734,6 +2191,8 @@ export function listReattemptQueueSimple() {
         question,
         reason,
         error_id: dueError?.id,
+        error_type: dueError?.error_type,
+        error_comment: dueError?.comment,
         error_count: questionErrors.reduce((sum, error) => sum + error.count, 0),
         last_result: latest?.result,
         due_at: dueError?.reattempt_due_at
@@ -1781,21 +2240,24 @@ export function deletePlanBlock(blockId: string) {
 }
 
 export function getActiveSession() {
-  const activeRaw = state.sessions.find((session) => ['active', 'paused'].includes(session.status)) ?? null
+  const activeRaw =
+    state.sessions.find((session) => session.status === 'active') ??
+    state.sessions.find((session) => session.status === 'paused') ??
+    null
   const session = activeRaw
     ? {
-        id: String(activeRaw.id),
-        active_question_id: activeRaw.active_question_id ?? activeRaw.question_id ?? undefined,
-        active_plan_block_id: activeRaw.active_plan_block_id ?? undefined,
-        title: String(activeRaw.title ?? 'Active work'),
-        started_at: activeRaw.started_at ?? undefined,
-        paused_at: activeRaw.paused_at ?? undefined,
-        completed_at: activeRaw.completed_at ?? undefined,
-        elapsed_seconds: elapsedForSession(activeRaw),
-        status: activeRaw.status,
-        created_at: activeRaw.created_at,
-        updated_at: activeRaw.updated_at
-      }
+      id: String(activeRaw.id),
+      active_question_id: activeRaw.active_question_id ?? activeRaw.question_id ?? undefined,
+      active_plan_block_id: activeRaw.active_plan_block_id ?? undefined,
+      title: String(activeRaw.title ?? 'Active work'),
+      started_at: activeRaw.started_at ?? undefined,
+      paused_at: activeRaw.paused_at ?? undefined,
+      completed_at: activeRaw.completed_at ?? undefined,
+      elapsed_seconds: elapsedForSession(activeRaw),
+      status: activeRaw.status,
+      created_at: activeRaw.created_at,
+      updated_at: activeRaw.updated_at
+    }
     : null
   const question = session?.active_question_id ? state.questions.map(toQuestion).find((item) => item.id === session.active_question_id) ?? null : null
   const planBlock = session?.active_plan_block_id ? state.plan_blocks.find((item) => item.id === session.active_plan_block_id) ?? null : null
@@ -1803,9 +2265,9 @@ export function getActiveSession() {
 }
 
 function elapsedForSession(session?: AnyRecord | null) {
-  if (!session?.started_at) return Number(session?.elapsed_seconds ?? 0)
-  const end = session.status === 'paused' && session.paused_at ? new Date(session.paused_at).getTime() : Date.now()
-  return Math.max(0, Math.floor((end - new Date(session.started_at).getTime()) / 1000))
+  const base = Number(session?.elapsed_seconds ?? 0)
+  if (!session?.started_at || session.status === 'paused') return base
+  return base + Math.max(0, Math.floor((Date.now() - new Date(session.started_at).getTime()) / 1000))
 }
 
 export function startSessionForQuestion(payload: AnyRecord) {
@@ -1844,14 +2306,26 @@ export function resumeActiveSession() {
 export function completeActiveSession() {
   const active = state.sessions.find((session) => ['active', 'paused'].includes(session.status))
   if (!active) return getActiveSession()
-  updateEntity('sessions', active.id, { status: 'completed', completed_at: now(), elapsed_seconds: elapsedForSession(active) })
+  const elapsed = elapsedForSession(active)
+  updateEntity('sessions', active.id, {
+    status: 'completed',
+    completed_at: now(),
+    elapsed_seconds: elapsed,
+    actual_duration_minutes: Math.max(1, Math.round(elapsed / 60))
+  })
   return getActiveSession()
 }
 
 export function abandonActiveSession() {
   const active = state.sessions.find((session) => ['active', 'paused'].includes(session.status))
   if (!active) return getActiveSession()
-  updateEntity('sessions', active.id, { status: 'abandoned', completed_at: now(), elapsed_seconds: elapsedForSession(active) })
+  const elapsed = elapsedForSession(active)
+  updateEntity('sessions', active.id, {
+    status: 'abandoned',
+    completed_at: now(),
+    elapsed_seconds: elapsed,
+    actual_duration_minutes: Math.max(1, Math.round(elapsed / 60))
+  })
   return getActiveSession()
 }
 

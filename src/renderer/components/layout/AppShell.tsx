@@ -1,10 +1,12 @@
 import React from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LeftControlPanel } from './LeftControlPanel'
 import { RightActionPanel } from './RightActionPanel'
+import { api } from '../../api'
 
 export function AppShell() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [leftCollapsed, setLeftCollapsed] = React.useState(() => readBool('schols.leftCollapsed', false))
   const [rightCollapsed, setRightCollapsed] = React.useState(() => readBool('schols.rightCollapsed', false))
   const hideRightPanel = location.pathname === '/onboarding' || /^\/questions\/[^/]+/.test(location.pathname)
@@ -16,6 +18,41 @@ export function AppShell() {
   React.useEffect(() => {
     window.localStorage.setItem('schols.rightCollapsed', String(rightCollapsed))
   }, [rightCollapsed])
+
+  React.useEffect(() => {
+    const routes: Record<string, string> = {
+      a: '/',
+      c: '/calendar',
+      y: '/analytics',
+      p: '/papers',
+      t: '/topics',
+      m: '/materials',
+      q: '/questions',
+      d: '/drills',
+      r: '/reattempts',
+      ',': '/settings'
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select')) return
+      const route = routes[event.key.toLowerCase()]
+      if (!route) return
+      event.preventDefault()
+      navigate(route)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [navigate])
+
+  React.useEffect(() => {
+    return window.schols.onFocusEvent((eventType) => {
+      api.focus.logEvent({
+        event_type: eventType,
+        route: location.pathname,
+        occurred_at: new Date().toISOString()
+      }).catch(() => undefined)
+    })
+  }, [location.pathname])
 
   return (
     <div className="paper-first-shell">

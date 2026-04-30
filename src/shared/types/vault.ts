@@ -64,9 +64,46 @@ export type ReattemptItem = {
   question: Question
   reason: string
   error_id?: string
+  error_type?: string
+  error_comment?: string
   error_count: number
   last_result?: string
   due_at?: string
+}
+
+export type DrillTopicStation = {
+  topic_id: string
+  topic_name: string
+  paper_number?: number
+  topic_family?: string
+  rote_score?: number
+  flash_total: number
+  flash_mastered: number
+  flash_due: number
+  recall_total: number
+  recall_mastered: number
+  recall_due: number
+  derivation_total: number
+  derivation_mastered: number
+  derivation_due: number
+  health_score: number
+  needs_generation: boolean
+}
+
+export type DrillKillQueueItem = {
+  id: string
+  prompt: string
+  drill_type: string
+  topic_name?: string
+  paper_number?: number
+  next_due_at?: string
+}
+
+export type DrillKillQueue = {
+  total_due: number
+  by_type: { flash: number; recall: number; derivation: number }
+  by_paper: Record<string, number>
+  items: DrillKillQueueItem[]
 }
 
 export type ActiveWork = {

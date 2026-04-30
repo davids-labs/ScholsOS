@@ -30,8 +30,8 @@ export default function Errors() {
         </select>
       </PageHeader>
 
-      <div className="panel overflow-hidden">
-        <table className="dense-table">
+      <div className="panel overflow-x-auto">
+        <table className="dense-table min-w-[880px]">
           <thead>
             <tr>
               <th>Date</th>
@@ -58,7 +58,11 @@ export default function Errors() {
                       <CheckCircle2 size={14} />
                       Clear
                     </button>
-                  ) : 'cleared'}
+                  ) : (
+                    <button className="button" onClick={() => api.errors.reopen(item.id).then(errors.reload)}>
+                      Reopen
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

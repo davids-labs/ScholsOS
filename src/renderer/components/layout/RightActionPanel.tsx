@@ -1,17 +1,20 @@
 import React from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, Square, Upload, XCircle } from 'lucide-react'
 import { api, useAsyncData } from '../../api'
+import { readClipboardImageDataUrl } from '../../clipboardImage'
 import type { ActiveWork, ErrorType, PlanBlock, ReattemptItem } from '@shared/types'
 
 const ERROR_SHORTCUTS: Record<string, ErrorType> = {
-  c: 'concept',
-  s: 'setup',
-  a: 'algebra',
-  m: 'memory',
-  p: 'speed',
-  r: 'misread',
-  u: 'units',
-  b: 'blanked'
+  c: 'concept_gap',
+  s: 'setup_failure',
+  a: 'algebra_slip',
+  m: 'formula_recall_failure',
+  t: 'time_overrun',
+  r: 'misread_prompt',
+  u: 'units_dimensions',
+  b: 'blank_panic',
+  f: 'fbd_error',
+  d: 'diagram_error'
 }
 
 export function RightActionPanel({
@@ -29,9 +32,10 @@ export function RightActionPanel({
   const session = activeWork?.session ?? null
   const question = activeWork?.question ?? null
   const elapsedSeconds = React.useMemo(() => {
-    if (!session?.started_at) return session?.elapsed_seconds ?? 0
-    if (session.status === 'paused') return session.elapsed_seconds ?? 0
-    return Math.max(0, Math.floor((nowMs - new Date(session.started_at).getTime()) / 1000))
+    const base = session?.elapsed_seconds ?? 0
+    if (!session?.started_at) return base
+    if (session.status === 'paused') return base
+    return base + Math.max(0, Math.floor((nowMs - new Date(session.started_at).getTime()) / 1000))
   }, [nowMs, session?.elapsed_seconds, session?.started_at, session?.status])
   const blocks = (plan.data as PlanBlock[] | null) ?? []
   const currentBlock = blocks.find((block) => isNow(block, nowMs))
@@ -101,7 +105,13 @@ export function RightActionPanel({
             ) : null}
             {session ? (
               <>
-                <button className="button" onClick={() => api.activeWork.complete().then(active.reload)}>
+                <button
+                  className="button"
+                  onClick={() => api.activeWork.complete().then(() => {
+                    window.dispatchEvent(new Event('schols-active-work-changed'))
+                    return active.reload()
+                  })}
+                >
                   <Square size={14} />
                   Complete <kbd>M</kbd>
                 </button>
@@ -161,7 +171,8 @@ export function RightActionPanel({
                 duration_seconds: elapsedSeconds,
                 comment: 'Attempt screenshot artifact'
               }) as { id?: string }
-              await api.attempts.attachScreenshot({ attempt_id: attempt.id, question_id: question?.id })
+              const dataUrl = await readClipboardImageDataUrl().catch(() => null)
+              await api.attempts.attachScreenshot({ attempt_id: attempt.id, question_id: question?.id, dataUrl })
             }}
           >
             <Upload size={14} />
@@ -209,7 +220,7 @@ function QuickErrorLine({
     <form onSubmit={submit} className="mt-3 flex gap-2">
       <input
         className="input min-w-0 flex-1"
-        placeholder={disabled ? 'open question' : 'c forgot Kelvin'}
+        placeholder={disabled ? 'open question' : 'u forgot Kelvin'}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         disabled={disabled}
@@ -228,7 +239,7 @@ function parseTally(raw: string): { error_type: ErrorType; comment: string } {
   if (ERROR_SHORTCUTS[shortcut]) {
     return { error_type: ERROR_SHORTCUTS[shortcut], comment: rest.join(' ').trim() }
   }
-  return { error_type: 'concept', comment: trimmed }
+  return { error_type: 'concept_gap', comment: trimmed }
 }
 
 function CompactPill({ title, value }: { title: string; value: string }) {
@@ -280,8 +291,8 @@ function breadcrumb(question: NonNullable<ActiveWork['question']>) {
 
 function subjectAccent(subjectId?: string) {
   const value = (subjectId ?? '').toLowerCase()
-  if (value.includes('math')) return '#7c8cff'
-  if (value.includes('mechan') || value.includes('material')) return '#f6b84b'
-  if (value.includes('elect') || value.includes('instrument')) return '#4ade80'
+  if (value.includes('3101') || value.includes('math')) return '#7c8cff'
+  if (value.includes('3102') || value.includes('mechan') || value.includes('material')) return '#f6b84b'
+  if (value.includes('3103') || value.includes('elect') || value.includes('instrument')) return '#4ade80'
   return '#5e6ad2'
 }

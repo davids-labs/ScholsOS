@@ -239,6 +239,7 @@ function MaterialViewer({ material, fullscreen }: { material: VaultMaterial; ful
     return <img src={data.dataUrl} alt={material.title} className={fullscreen ? 'max-h-none w-full rounded-md border border-ghost-800 object-contain' : 'max-h-[720px] w-full rounded-md border border-ghost-800 object-contain'} />
   }
   if (data.mimeType === 'application/pdf') {
+    const previewSrc = data.filePath ? filePathToUrl(data.filePath) : data.dataUrl
     return (
       <div className="space-y-3">
         <div className="flex items-center gap-2 rounded-md border border-ghost-800 bg-ghost-950 p-3 text-[12px] text-ghost-500">
@@ -249,8 +250,8 @@ function MaterialViewer({ material, fullscreen }: { material: VaultMaterial; ful
             Open PDF
           </button>
         </div>
-        <object title={material.title} data={data.dataUrl} type="application/pdf" className={fullscreen ? 'h-[calc(100vh-130px)] w-full rounded-md border border-ghost-800 bg-white' : 'h-[720px] w-full rounded-md border border-ghost-800 bg-white'}>
-          <iframe title={material.title} src={data.dataUrl} className={fullscreen ? 'h-[calc(100vh-130px)] w-full rounded-md border border-ghost-800 bg-white' : 'h-[720px] w-full rounded-md border border-ghost-800 bg-white'} />
+        <object title={material.title} data={previewSrc} type="application/pdf" className={fullscreen ? 'h-[calc(100vh-130px)] w-full rounded-md border border-ghost-800 bg-white' : 'h-[720px] w-full rounded-md border border-ghost-800 bg-white'}>
+          <iframe title={material.title} src={previewSrc} className={fullscreen ? 'h-[calc(100vh-130px)] w-full rounded-md border border-ghost-800 bg-white' : 'h-[720px] w-full rounded-md border border-ghost-800 bg-white'} />
         </object>
       </div>
     )
@@ -303,4 +304,8 @@ function decodeTextDataUrl(dataUrl: string) {
   } catch {
     return ''
   }
+}
+
+function filePathToUrl(filePath: string) {
+  return `file:///${filePath.replace(/\\/g, '/').replace(/^\/+/, '')}`
 }

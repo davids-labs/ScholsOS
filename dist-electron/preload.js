@@ -25,8 +25,12 @@ var IPC_CHANNELS = {
     subjects: "vault.subjects",
     papers: "vault.papers",
     paperTree: "vault.paperTree",
+    nextQuestion: "vault.nextQuestion",
+    questionMatrix: "vault.questionMatrix",
+    logAttemptWithScreenshot: "vault.logAttemptWithScreenshot",
     topics: "vault.topics",
     topicDetail: "vault.topicDetail",
+    topicClusters: "vault.topicClusters",
     questionDetail: "vault.questionDetail",
     similarQuestions: "vault.similarQuestions",
     questionDrills: "vault.questionDrills"
@@ -69,7 +73,9 @@ var IPC_CHANNELS = {
   drills: {
     queueDue: "drills.queueDue",
     submitResult: "drills.submitResult",
-    morningKillTest: "drills.morningKillTest"
+    morningKillTest: "drills.morningKillTest",
+    battleStations: "drills.battleStations",
+    killQueue: "drills.killQueue"
   },
   materials: {
     listForContext: "materials.listForContext",
@@ -97,6 +103,15 @@ var IPC_CHANNELS = {
   analytics: {
     dashboard: "analytics.dashboard",
     progress: "analytics.progress"
+  },
+  examSim: {
+    launch: "examSim.launch",
+    updateQuestion: "examSim.updateQuestion",
+    complete: "examSim.complete",
+    score: "examSim.score",
+    generateRepairPack: "examSim.generateRepairPack",
+    history: "examSim.history",
+    resume: "examSim.resume"
   },
   backup: {
     createSnapshot: "backup.createSnapshot",

@@ -55,6 +55,12 @@ import {
   resolveError,
   resolveErrorTally,
   resumeActiveSession,
+  examSimLaunch,
+  examSimUpdateQuestion,
+  examSimComplete,
+  examSimScore,
+  examSimHistory,
+  examSimResume,
   resumeSession,
   runSync,
   setWorkspacePath,
@@ -65,6 +71,12 @@ import {
   startSession,
   submitDrillResult,
   syncStatus,
+  vaultQuestionMatrix,
+  vaultNextQuestion,
+  vaultTopicClusters,
+  vaultLogAttemptWithScreenshot,
+  drillsBattleStations,
+  drillsKillQueue,
   updateEntity,
   updatePlanBlock
 } from '../db'
@@ -105,9 +117,15 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(IPC_CHANNELS.vault.subjects, async () => listSubjects())
   ipcMain.handle(IPC_CHANNELS.vault.papers, async () => listVaultPapers())
   ipcMain.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload: RequestPayload) => listPaperTree(payload ?? {}))
+  ipcMain.handle(IPC_CHANNELS.vault.questionMatrix, async (_evt, payload: { paper_number?: number }) => vaultQuestionMatrix(payload?.paper_number))
+  ipcMain.handle(IPC_CHANNELS.vault.nextQuestion, async () => vaultNextQuestion())
+  ipcMain.handle(IPC_CHANNELS.vault.topicClusters, async (_evt) => vaultTopicClusters())
   ipcMain.handle(IPC_CHANNELS.vault.topics, async (_evt, payload: RequestPayload) => listVaultTopics(payload ?? {}))
   ipcMain.handle(IPC_CHANNELS.vault.topicDetail, async (_evt, payload: { topicId: string }) =>
     getTopicDetail(payload.topicId)
+  )
+  ipcMain.handle(IPC_CHANNELS.vault.logAttemptWithScreenshot, async (_evt, payload: RequestPayload) =>
+    vaultLogAttemptWithScreenshot(payload)
   )
   ipcMain.handle(IPC_CHANNELS.vault.questionDetail, async (_evt, payload: { questionId: string }) =>
     getQuestionDetail(payload.questionId)
@@ -226,6 +244,8 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
       submitDrillResult(payload.id, payload.result, payload.durationSeconds)
   )
   ipcMain.handle(IPC_CHANNELS.drills.morningKillTest, async () => morningKillTest())
+  ipcMain.handle(IPC_CHANNELS.drills.battleStations, async () => drillsBattleStations())
+  ipcMain.handle(IPC_CHANNELS.drills.killQueue, async () => drillsKillQueue())
 
   ipcMain.handle(IPC_CHANNELS.materials.listForContext, async (_evt, payload: RequestPayload) =>
     listMaterialsForContext(payload ?? {})
@@ -296,6 +316,21 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
 
   ipcMain.handle(IPC_CHANNELS.analytics.dashboard, async () => dashboardSummary())
   ipcMain.handle(IPC_CHANNELS.analytics.progress, async () => simplifiedAnalytics())
+
+  // Exam simulation handlers
+  ipcMain.handle(IPC_CHANNELS.examSim.launch, async (_evt, payload: RequestPayload) => examSimLaunch(payload))
+  ipcMain.handle(IPC_CHANNELS.examSim.updateQuestion, async (_evt, payload: RequestPayload) =>
+    examSimUpdateQuestion(payload.simId ?? payload.sim_id ?? payload.sim, payload.patch ?? payload)
+  )
+  ipcMain.handle(IPC_CHANNELS.examSim.complete, async (_evt, payload: RequestPayload) => examSimComplete(payload.simId ?? payload.sim_id ?? payload.id, payload.patch ?? payload))
+  ipcMain.handle(IPC_CHANNELS.examSim.score, async (_evt, payload: RequestPayload) => examSimScore(payload.simId ?? payload.sim_id ?? payload.id, payload.marks ?? payload))
+  ipcMain.handle(IPC_CHANNELS.examSim.generateRepairPack, async (_evt, payload: RequestPayload) => {
+    // For now, reuse existing createErrorTallySimple and drill creation heuristics
+    // Minimal response: acknowledge and return stub
+    return { ok: true, created: 0 }
+  })
+  ipcMain.handle(IPC_CHANNELS.examSim.history, async (_evt, payload: RequestPayload) => examSimHistory(payload?.limit ?? 50))
+  ipcMain.handle(IPC_CHANNELS.examSim.resume, async (_evt, payload: RequestPayload) => examSimResume(payload.simId ?? payload.sim_id ?? payload.id))
 
   ipcMain.handle(IPC_CHANNELS.backup.createSnapshot, async (_evt, payload: { reason?: string }) =>
     createSnapshot(payload?.reason ?? 'manual')
