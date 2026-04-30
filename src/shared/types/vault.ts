@@ -34,6 +34,9 @@ export type PaperTree = {
     attempt_count: number
     error_count: number
     last_result?: string
+    material_count?: number
+    image_material_id?: string
+    image_material_title?: string
   }>
 }
 

@@ -120,16 +120,17 @@ export const api = {
     listForContext: (payload: Record<string, unknown>) =>
       window.schols.invoke(IPC_CHANNELS.materials.listForContext, payload),
     readDataUrl: (id: string) =>
-      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string }>(
+      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string; filePath?: string }>(
         IPC_CHANNELS.materials.readDataUrl,
         { id }
       ),
+    openPath: (id: string) => window.schols.invoke(IPC_CHANNELS.materials.openPath, { id }),
     chooseAndImport: (linkedType?: string, linkedId?: string) =>
       window.schols.invoke(IPC_CHANNELS.materials.chooseAndImport, { linkedType, linkedId }),
-    attachClipboardImage: (dataUrl: string, linkedType: string, linkedId: string) =>
+    attachClipboardImage: (dataUrl: string | undefined, linkedType: string, linkedId: string) =>
       window.schols.invoke(IPC_CHANNELS.materials.attachClipboardImage, { dataUrl, linkedType, linkedId }),
     readAttachmentDataUrl: (id: string) =>
-      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string }>(
+      window.schols.invoke<{ dataUrl: string; mimeType: string; filename: string; filePath?: string }>(
         IPC_CHANNELS.materials.readAttachmentDataUrl,
         { id }
       ),

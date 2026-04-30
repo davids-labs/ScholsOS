@@ -5,17 +5,24 @@ module.exports = {
     extend: {
       colors: {
         ghost: {
-          950: '#08090c',
-          900: '#0d0f14',
-          850: '#11141b',
-          800: '#171a22',
-          700: '#20242f',
-          600: '#2c3240',
-          500: '#6e7685',
-          400: '#9aa2b2',
-          300: '#c8ccd5',
-          200: '#e6e8ee',
-          100: '#f5f6f8'
+          950: '#000000',
+          900: '#050505',
+          850: '#0a0a0a',
+          800: '#1f1f1f',
+          700: '#2a2a2a',
+          600: '#3a3a3a',
+          500: '#8a8a8a',
+          400: '#a6a6a6',
+          300: '#d4d4d4',
+          200: '#ededed',
+          100: '#ffffff'
+        },
+        linear: {
+          blue: '#5e6ad2',
+          red: '#ff5f57',
+          amber: '#f6b84b',
+          indigo: '#7c8cff',
+          green: '#4ade80'
         }
       },
       fontFamily: {
@@ -31,7 +38,7 @@ module.exports = {
         mono: ['JetBrains Mono', 'SFMono-Regular', 'Consolas', 'monospace']
       },
       boxShadow: {
-        command: '0 24px 80px rgba(0,0,0,0.48)'
+        command: '0 0 0 1px rgba(94,106,210,0.35)'
       }
     }
   },

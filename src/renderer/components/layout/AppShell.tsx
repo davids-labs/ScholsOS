@@ -7,7 +7,7 @@ export function AppShell() {
   const location = useLocation()
   const [leftCollapsed, setLeftCollapsed] = React.useState(() => readBool('schols.leftCollapsed', false))
   const [rightCollapsed, setRightCollapsed] = React.useState(() => readBool('schols.rightCollapsed', false))
-  const hideRightPanel = location.pathname === '/onboarding'
+  const hideRightPanel = location.pathname === '/onboarding' || /^\/questions\/[^/]+/.test(location.pathname)
 
   React.useEffect(() => {
     window.localStorage.setItem('schols.leftCollapsed', String(leftCollapsed))

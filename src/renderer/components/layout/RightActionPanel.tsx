@@ -1,9 +1,18 @@
 import React from 'react'
-import { ChevronLeft, ChevronRight, Clock, ListChecks, Pause, Play, Square, Upload, XCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pause, Play, Square, Upload, XCircle } from 'lucide-react'
 import { api, useAsyncData } from '../../api'
 import type { ActiveWork, ErrorType, PlanBlock, ReattemptItem } from '@shared/types'
 
-const ERROR_TYPES: ErrorType[] = ['concept', 'setup', 'algebra', 'memory', 'speed', 'misread', 'units', 'blanked']
+const ERROR_SHORTCUTS: Record<string, ErrorType> = {
+  c: 'concept',
+  s: 'setup',
+  a: 'algebra',
+  m: 'memory',
+  p: 'speed',
+  r: 'misread',
+  u: 'units',
+  b: 'blanked'
+}
 
 export function RightActionPanel({
   collapsed,
@@ -24,6 +33,10 @@ export function RightActionPanel({
     if (session.status === 'paused') return session.elapsed_seconds ?? 0
     return Math.max(0, Math.floor((nowMs - new Date(session.started_at).getTime()) / 1000))
   }, [nowMs, session?.elapsed_seconds, session?.started_at, session?.status])
+  const blocks = (plan.data as PlanBlock[] | null) ?? []
+  const currentBlock = blocks.find((block) => isNow(block, nowMs))
+  const feed = (reattempts.data as ReattemptItem[] | null) ?? []
+  const accent = subjectAccent(question?.subject_id)
 
   React.useEffect(() => {
     const interval = window.setInterval(() => setNowMs(Date.now()), 1000)
@@ -46,80 +59,91 @@ export function RightActionPanel({
         <button className="icon-button mt-3" onClick={onToggle} aria-label="Expand action panel">
           <ChevronLeft size={15} />
         </button>
-        <CompactPill title="Timer" value={session ? formatSeconds(elapsedSeconds) : '--'} />
-        <CompactPill title="Plan" value={String(plan.data?.length ?? 0)} />
-        <CompactPill title="Queue" value={String((reattempts.data as ReattemptItem[] | null)?.length ?? 0)} />
+        <CompactPill title="Now" value={session ? formatSeconds(elapsedSeconds) : '--'} />
+        <CompactPill title="Plan" value={String(blocks.length)} />
+        <CompactPill title="Queue" value={String(feed.length)} />
       </aside>
     )
   }
 
   return (
-    <aside className="action-panel">
+    <aside
+      className="action-panel"
+      style={session ? { borderLeftColor: accent, boxShadow: `inset 1px 0 0 ${accent}` } : undefined}
+    >
       <div className="flex h-14 items-center justify-between border-b border-ghost-800 px-4">
-        <div>
-          <div className="text-sm font-semibold text-ghost-100">Action Panel</div>
-          <div className="text-[11px] text-ghost-500">timer, plan, quick tally</div>
-        </div>
+        <div className="chrome-label">Work Tray</div>
         <button className="icon-button" onClick={onToggle} aria-label="Collapse action panel">
           <ChevronRight size={15} />
         </button>
       </div>
 
-      <div className="space-y-4 overflow-auto p-4">
-        <section className="rounded-lg border border-ghost-800 bg-ghost-950 p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ghost-100">
-            <Clock size={15} />
-            Now
+      <div className="space-y-5 overflow-auto p-4">
+        <section className="border-b border-ghost-800 pb-5">
+          <div className="chrome-label">Now Playing</div>
+          <div className="mt-2 text-[12px] text-ghost-500">
+            {question ? breadcrumb(question) : session?.title || 'Idle'}
           </div>
-          <div className="text-[12px] text-ghost-500">{question ? `${question.source_ref ?? 'Question'} / Q${question.question_number}${question.subquestion ?? ''}` : 'No active question'}</div>
-          <div className="mt-2 line-clamp-2 text-sm font-medium text-ghost-100">{question?.clean_latex || session?.title || 'Open a question and start the timer.'}</div>
-          <div className="mt-4 text-[36px] font-semibold text-ghost-100">{session ? formatSeconds(elapsedSeconds) : '00:00'}</div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="monospace-clock mt-3 text-[46px] leading-none">
+            {session ? formatSeconds(elapsedSeconds) : clockTime(nowMs)}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
             {session?.status === 'paused' ? (
               <button className="button-primary" onClick={() => api.activeWork.resume().then(active.reload)}>
                 <Play size={14} />
-                Resume
+                Resume <kbd>S</kbd>
               </button>
             ) : session ? (
               <button className="button" onClick={() => api.activeWork.pause().then(active.reload)}>
                 <Pause size={14} />
-                Pause
+                Pause <kbd>S</kbd>
               </button>
             ) : null}
             {session ? (
               <>
-                <button className="button-primary" onClick={() => api.activeWork.complete().then(active.reload)}>
+                <button className="button" onClick={() => api.activeWork.complete().then(active.reload)}>
                   <Square size={14} />
-                  Complete
+                  Complete <kbd>M</kbd>
                 </button>
                 <button className="button-danger" onClick={() => api.activeWork.abandon().then(active.reload)}>
                   <XCircle size={14} />
-                  Abandon
+                  Drop <kbd>X</kbd>
                 </button>
               </>
             ) : null}
           </div>
         </section>
 
-        <section className="rounded-lg border border-ghost-800 bg-ghost-950 p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-ghost-100">
-            <ListChecks size={15} />
-            Today
-          </div>
-          <div className="space-y-2">
-            {(plan.data as PlanBlock[] | null)?.slice(0, 5).map((block) => (
-              <div key={block.id} className="rounded-md border border-ghost-800 bg-ghost-900 p-2">
-                <div className="text-[12px] font-medium text-ghost-200">{timeOnly(block.start_at)} - {timeOnly(block.end_at)}</div>
-                <div className="mt-1 text-[12px] text-ghost-500">{block.title}</div>
-              </div>
-            ))}
-            {!plan.data?.length ? <div className="text-[12px] text-ghost-500">No blocks planned. Calendar stays optional.</div> : null}
+        <section>
+          <div className="chrome-label">Today&apos;s Mission</div>
+          <div className="mt-3 space-y-2">
+            {blocks.slice(0, 6).map((block) => {
+              const activeBlock = currentBlock?.id === block.id
+              return (
+                <div
+                  key={block.id}
+                  className={[
+                    'rounded-md border px-3 py-2',
+                    activeBlock
+                      ? 'border-linear-blue bg-linear-blue/20 text-ghost-100'
+                      : 'border-ghost-800 bg-ghost-900 text-ghost-300'
+                  ].join(' ')}
+                >
+                  <div className="flex items-center justify-between gap-3 text-[12px] font-medium">
+                    <span>{timeOnly(block.start_at)} - {timeOnly(block.end_at)}</span>
+                    {activeBlock ? <span className="text-linear-blue">LIVE</span> : null}
+                  </div>
+                  <div className="mt-1 truncate text-[12px] text-ghost-500">{block.title}</div>
+                </div>
+              )
+            })}
+            {!blocks.length ? <div className="rounded-md border border-ghost-800 bg-ghost-900 p-3 text-[12px] text-ghost-500">No blocks</div> : null}
           </div>
         </section>
 
-        <section className="rounded-lg border border-ghost-800 bg-ghost-950 p-4">
-          <div className="mb-3 text-sm font-semibold text-ghost-100">Quick tally</div>
-          <QuickErrorForm
+        <section>
+          <div className="chrome-label">Quick Tally</div>
+          <QuickErrorLine
             disabled={!question}
             onSave={async (payload) => {
               if (!question) return
@@ -128,61 +152,83 @@ export function RightActionPanel({
             }}
           />
           <button
-            className="button mt-3 w-full"
+            className="button mt-2 w-full"
             disabled={!question || !session}
             onClick={async () => {
               const attempt = await api.attempts.create({
                 question_id: question?.id,
                 result: 'shaky',
                 duration_seconds: elapsedSeconds,
-                comment: 'Screenshot uploaded before final result'
+                comment: 'Attempt screenshot artifact'
               }) as { id?: string }
               await api.attempts.attachScreenshot({ attempt_id: attempt.id, question_id: question?.id })
             }}
           >
             <Upload size={14} />
-            Upload attempt screenshot
+            Artifact <kbd>U</kbd>
           </button>
+        </section>
+
+        <section>
+          <div className="chrome-label">Tally Feed</div>
+          <div className="mt-3 space-y-2">
+            {feed.slice(0, 6).map((item) => (
+              <div key={`${item.question.id}-${item.error_id ?? item.reason}`} className="rounded-md border border-ghost-800 bg-ghost-900 px-3 py-2">
+                <div className="truncate text-[12px] font-medium text-ghost-200">{item.reason}</div>
+                <div className="mt-1 text-[11px] text-ghost-500">
+                  Q{item.question.question_number}{item.question.subquestion ?? ''} / x{item.error_count} / {item.due_at ?? 'due'}
+                </div>
+              </div>
+            ))}
+            {!feed.length ? <div className="rounded-md border border-ghost-800 bg-ghost-900 p-3 text-[12px] text-ghost-500">No recent tallies</div> : null}
+          </div>
         </section>
       </div>
     </aside>
   )
 }
 
-function QuickErrorForm({
+function QuickErrorLine({
   disabled,
   onSave
 }: {
   disabled?: boolean
   onSave: (payload: { error_type: ErrorType; comment: string; reattempt_due_at?: string }) => Promise<void>
 }) {
-  const [errorType, setErrorType] = React.useState<ErrorType>('concept')
-  const [comment, setComment] = React.useState('')
-  const [due, setDue] = React.useState('tomorrow')
+  const [value, setValue] = React.useState('')
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!comment.trim()) return
-    await onSave({ error_type: errorType, comment: comment.trim(), reattempt_due_at: dueDate(due) })
-    setComment('')
+    const parsed = parseTally(value)
+    if (!parsed.comment) return
+    await onSave({ ...parsed, reattempt_due_at: dueDate('tomorrow') })
+    setValue('')
   }
 
   return (
-    <form onSubmit={submit} className="space-y-2">
-      <select className="select w-full" value={errorType} onChange={(event) => setErrorType(event.target.value as ErrorType)} disabled={disabled}>
-        {ERROR_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-      </select>
-      <input className="input w-full" placeholder="one-line error" value={comment} onChange={(event) => setComment(event.target.value)} disabled={disabled} />
-      <select className="select w-full" value={due} onChange={(event) => setDue(event.target.value)} disabled={disabled}>
-        <option value="">No reattempt</option>
-        <option value="today">Today</option>
-        <option value="tomorrow">Tomorrow</option>
-        <option value="3">3 days</option>
-        <option value="7">1 week</option>
-      </select>
-      <button className="button-primary w-full" type="submit" disabled={disabled}>Save tally</button>
+    <form onSubmit={submit} className="mt-3 flex gap-2">
+      <input
+        className="input min-w-0 flex-1"
+        placeholder={disabled ? 'open question' : 'c forgot Kelvin'}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        disabled={disabled}
+      />
+      <button className="button" type="submit" disabled={disabled}>
+        Log <kbd>L</kbd>
+      </button>
     </form>
   )
+}
+
+function parseTally(raw: string): { error_type: ErrorType; comment: string } {
+  const trimmed = raw.trim()
+  const [first, ...rest] = trimmed.split(/\s+/)
+  const shortcut = first?.toLowerCase() ?? ''
+  if (ERROR_SHORTCUTS[shortcut]) {
+    return { error_type: ERROR_SHORTCUTS[shortcut], comment: rest.join(' ').trim() }
+  }
+  return { error_type: 'concept', comment: trimmed }
 }
 
 function CompactPill({ title, value }: { title: string; value: string }) {
@@ -203,11 +249,8 @@ function todayRange() {
 }
 
 function dueDate(value: string) {
-  if (!value) return undefined
   const date = new Date()
   if (value === 'tomorrow') date.setDate(date.getDate() + 1)
-  if (value === '3') date.setDate(date.getDate() + 3)
-  if (value === '7') date.setDate(date.getDate() + 7)
   return date.toISOString().slice(0, 10)
 }
 
@@ -217,6 +260,28 @@ function formatSeconds(totalSeconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
+function clockTime(nowMs: number) {
+  return new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
 function timeOnly(value: string) {
   return new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function isNow(block: PlanBlock, nowMs: number) {
+  const start = new Date(block.start_at).getTime()
+  const end = new Date(block.end_at).getTime()
+  return nowMs >= start && nowMs <= end
+}
+
+function breadcrumb(question: NonNullable<ActiveWork['question']>) {
+  return `PAPER ${question.paper_number} / ${question.subject_id} / ${question.year ?? question.collection_name ?? question.source_type} / Q${question.question_number}${question.subquestion ?? ''}`
+}
+
+function subjectAccent(subjectId?: string) {
+  const value = (subjectId ?? '').toLowerCase()
+  if (value.includes('math')) return '#7c8cff'
+  if (value.includes('mechan') || value.includes('material')) return '#f6b84b'
+  if (value.includes('elect') || value.includes('instrument')) return '#4ade80'
+  return '#5e6ad2'
 }
