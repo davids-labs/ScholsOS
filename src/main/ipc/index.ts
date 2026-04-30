@@ -7,41 +7,66 @@ import { EntityTable, ImportEntity } from '../../shared/types'
 import {
   TEMPLATE_FILES,
   archiveEntity,
+  abandonActiveSession,
   completeSession,
   completeSubtask,
+  completeActiveSession,
   configureRemote,
+  createAttemptSimple,
   createDefaultWorkspace,
   createEntity,
+  createErrorTallySimple,
+  createPlanBlock,
   createSnapshot,
   dashboardSummary,
+  deletePlanBlock,
   emergencyUnlock,
   exportAiBundle,
   exportFull,
   getEntity,
+  getActiveSession,
+  getQuestionDetail,
+  getTopicDetail,
   getWorkspace,
   healthCheck,
   importAiFeedback,
   importCsv,
   importFull,
+  listErrorTallies,
   listEntities,
+  listMaterialsForContext,
+  listPaperTree,
+  listPlanBlocks,
+  listQuestionDrills,
+  listReattemptQueueSimple,
+  listSimilarQuestions,
+  listSubjects,
+  listVaultPapers,
+  listVaultTopics,
   logFocusEvent,
   markAttempt,
   morningKillTest,
+  pauseActiveSession,
   pauseSession,
   previewCsv,
-  progressAnalytics,
   queueDueDrills,
   reopenError,
   replayEvents,
   resolveError,
+  resolveErrorTally,
+  resumeActiveSession,
   resumeSession,
   runSync,
   setWorkspacePath,
+  simplifiedAnalytics,
+  snoozeReattempt,
   startAttempt,
+  startSessionForQuestion,
   startSession,
   submitDrillResult,
   syncStatus,
-  updateEntity
+  updateEntity,
+  updatePlanBlock
 } from '../db'
 
 type RequestPayload = Record<string, any>
@@ -75,6 +100,23 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
   ipcMain.handle(IPC_CHANNELS.entities.archive, async (_evt, payload: { table: EntityTable; id: string }) =>
     archiveEntity(payload.table, payload.id)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.vault.subjects, async () => listSubjects())
+  ipcMain.handle(IPC_CHANNELS.vault.papers, async () => listVaultPapers())
+  ipcMain.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload: RequestPayload) => listPaperTree(payload ?? {}))
+  ipcMain.handle(IPC_CHANNELS.vault.topics, async (_evt, payload: RequestPayload) => listVaultTopics(payload ?? {}))
+  ipcMain.handle(IPC_CHANNELS.vault.topicDetail, async (_evt, payload: { topicId: string }) =>
+    getTopicDetail(payload.topicId)
+  )
+  ipcMain.handle(IPC_CHANNELS.vault.questionDetail, async (_evt, payload: { questionId: string }) =>
+    getQuestionDetail(payload.questionId)
+  )
+  ipcMain.handle(IPC_CHANNELS.vault.similarQuestions, async (_evt, payload: { questionId: string }) =>
+    listSimilarQuestions(payload.questionId)
+  )
+  ipcMain.handle(IPC_CHANNELS.vault.questionDrills, async (_evt, payload: { questionId: string }) =>
+    listQuestionDrills(payload.questionId)
   )
 
   ipcMain.handle(IPC_CHANNELS.imports.templates, async () =>
@@ -127,6 +169,13 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
 
   ipcMain.handle(IPC_CHANNELS.attempts.start, async (_evt, payload: RequestPayload) => startAttempt(payload))
+  ipcMain.handle(IPC_CHANNELS.attempts.create, async (_evt, payload: RequestPayload) => createAttemptSimple(payload))
+  ipcMain.handle(IPC_CHANNELS.attempts.listForQuestion, async (_evt, payload: { questionId: string }) =>
+    listEntities('attempts', { question_id: payload.questionId })
+  )
+  ipcMain.handle(IPC_CHANNELS.attempts.attachScreenshot, async (_evt, payload: RequestPayload) =>
+    attachAttemptScreenshot(payload)
+  )
   ipcMain.handle(IPC_CHANNELS.attempts.mark, async (_evt, payload: { id: string; patch: RequestPayload }) =>
     markAttempt(payload.id, payload.patch)
   )
@@ -134,9 +183,40 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
     exportAiBundle(payload.id)
   )
 
-  ipcMain.handle(IPC_CHANNELS.errors.resolve, async (_evt, payload: { id: string; resolutionAttemptId?: string; overrideReason?: string }) =>
-    resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
+  ipcMain.handle(IPC_CHANNELS.errors.tally, async (_evt, payload: RequestPayload) => createErrorTallySimple(payload))
+  ipcMain.handle(IPC_CHANNELS.errors.listTallies, async (_evt, payload: RequestPayload) =>
+    listErrorTallies(payload ?? {})
   )
+  ipcMain.handle(IPC_CHANNELS.errors.listForQuestion, async (_evt, payload: { questionId: string }) =>
+    listErrorTallies({ question_id: payload.questionId })
+  )
+  ipcMain.handle(IPC_CHANNELS.errors.resolve, async (_evt, payload: { id: string; resolutionAttemptId?: string; overrideReason?: string }) =>
+    payload.id.startsWith('ETAL') || getEntity('error_tallies', payload.id)
+      ? resolveErrorTally(payload.id)
+      : resolveError(payload.id, payload.resolutionAttemptId, payload.overrideReason)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.reattempts.list, async () => listReattemptQueueSimple())
+  ipcMain.handle(IPC_CHANNELS.reattempts.snooze, async (_evt, payload: RequestPayload) => snoozeReattempt(payload))
+
+  ipcMain.handle(IPC_CHANNELS.activeWork.get, async () => getActiveSession())
+  ipcMain.handle(IPC_CHANNELS.activeWork.startQuestion, async (_evt, payload: RequestPayload) =>
+    startSessionForQuestion(payload)
+  )
+  ipcMain.handle(IPC_CHANNELS.activeWork.pause, async () => pauseActiveSession())
+  ipcMain.handle(IPC_CHANNELS.activeWork.resume, async () => resumeActiveSession())
+  ipcMain.handle(IPC_CHANNELS.activeWork.complete, async () => completeActiveSession())
+  ipcMain.handle(IPC_CHANNELS.activeWork.abandon, async () => abandonActiveSession())
+
+  ipcMain.handle(IPC_CHANNELS.plan.listBlocks, async (_evt, payload: RequestPayload) =>
+    listPlanBlocks(payload ?? {})
+  )
+  ipcMain.handle(IPC_CHANNELS.plan.createBlock, async (_evt, payload: RequestPayload) => createPlanBlock(payload))
+  ipcMain.handle(IPC_CHANNELS.plan.updateBlock, async (_evt, payload: { id: string; patch: RequestPayload }) =>
+    updatePlanBlock(payload.id, payload.patch)
+  )
+  ipcMain.handle(IPC_CHANNELS.plan.deleteBlock, async (_evt, payload: { id: string }) => deletePlanBlock(payload.id))
+
   ipcMain.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload: { id: string }) => reopenError(payload.id))
 
   ipcMain.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload: { limit?: number }) => queueDueDrills(payload?.limit))
@@ -147,7 +227,10 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
   ipcMain.handle(IPC_CHANNELS.drills.morningKillTest, async () => morningKillTest())
 
-  ipcMain.handle(IPC_CHANNELS.materials.chooseAndImport, async (_evt, payload: { linkedType?: string; linkedId?: string }) => {
+  ipcMain.handle(IPC_CHANNELS.materials.listForContext, async (_evt, payload: RequestPayload) =>
+    listMaterialsForContext(payload ?? {})
+  )
+  ipcMain.handle(IPC_CHANNELS.materials.chooseAndImport, async (_evt, payload: { linkedType?: string; linkedId?: string; linked_type?: string; linked_id?: string }) => {
     const result = await dialog.showOpenDialog({
       title: 'Import materials',
       properties: ['openFile', 'multiSelections'],
@@ -158,7 +241,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
     })
     if (result.canceled) return []
     const workspace = getWorkspace()
-    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType, payload.linkedId))
+    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType ?? payload.linked_type, payload.linkedId ?? payload.linked_id))
   })
   ipcMain.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
@@ -185,27 +268,22 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
     }
   )
   ipcMain.handle(IPC_CHANNELS.materials.readAttachmentDataUrl, async (_evt, payload: { id: string }) => {
-    const attachment = getEntity('resource_attachments', payload.id)
-    if (!attachment) throw new Error(`Missing attachment ${payload.id}`)
-    const storedPath = String(attachment.stored_path ?? attachment.file_path ?? '')
-    if (!storedPath) throw new Error(`Attachment ${payload.id} has no stored path`)
-    const workspacePath = getWorkspace().path
-    const workspaceRoot = path.resolve(workspacePath)
-    const fullPath = path.resolve(workspacePath, storedPath)
-    if (!fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
-      throw new Error('Attachment path escaped workspace')
-    }
-    const buffer = fs.readFileSync(fullPath)
-    const mime = String(attachment.mime_type ?? mimeType(path.extname(fullPath).toLowerCase()))
-    return {
-      dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
-      mimeType: mime,
-      filename: String(attachment.original_filename ?? attachment.title ?? path.basename(fullPath))
-    }
+    return readStoredFileDataUrl(payload.id)
   })
+  ipcMain.handle(IPC_CHANNELS.materials.readDataUrl, async (_evt, payload: { id: string }) => {
+    return readStoredFileDataUrl(payload.id)
+  })
+  ipcMain.handle(IPC_CHANNELS.materials.link, async (_evt, payload: RequestPayload) =>
+    createEntity('material_links', {
+      material_id: payload.material_id,
+      linked_type: payload.linked_type,
+      linked_id: payload.linked_id,
+      title: `${payload.linked_type}:${payload.linked_id}`
+    })
+  )
 
   ipcMain.handle(IPC_CHANNELS.analytics.dashboard, async () => dashboardSummary())
-  ipcMain.handle(IPC_CHANNELS.analytics.progress, async () => progressAnalytics())
+  ipcMain.handle(IPC_CHANNELS.analytics.progress, async () => simplifiedAnalytics())
 
   ipcMain.handle(IPC_CHANNELS.backup.createSnapshot, async (_evt, payload: { reason?: string }) =>
     createSnapshot(payload?.reason ?? 'manual')
@@ -247,6 +325,63 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(IPC_CHANNELS.focus.emergencyUnlock, async (_evt, payload: RequestPayload) =>
     emergencyUnlock(payload)
   )
+}
+
+function readStoredFileDataUrl(id: string) {
+  const attachment = getEntity('resource_attachments', id) ?? getEntity('materials', id)
+  if (!attachment) throw new Error(`Missing material ${id}`)
+  const storedPath = String(attachment.stored_path ?? attachment.file_path ?? '')
+  if (!storedPath) throw new Error(`Material ${id} has no local file path`)
+  const workspacePath = getWorkspace().path
+  const workspaceRoot = path.resolve(workspacePath)
+  const fullPath = path.isAbsolute(storedPath) ? path.resolve(storedPath) : path.resolve(workspacePath, storedPath)
+  if (!path.isAbsolute(storedPath) && !fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error('Material path escaped workspace')
+  }
+  const buffer = fs.readFileSync(fullPath)
+  const mime = String(attachment.mime_type ?? mimeType(path.extname(fullPath).toLowerCase()))
+  return {
+    dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+    mimeType: mime,
+    filename: String(attachment.original_filename ?? attachment.title ?? path.basename(fullPath))
+  }
+}
+
+function attachAttemptScreenshot(payload: RequestPayload) {
+  let buffer: Buffer
+  if (payload.dataUrl) {
+    const [, base64] = String(payload.dataUrl).split(',')
+    buffer = Buffer.from(base64, 'base64')
+  } else {
+    const image = clipboard.readImage()
+    if (image.isEmpty()) throw new Error('No screenshot image found on clipboard')
+    buffer = image.toPNG()
+  }
+  const hash = crypto.createHash('sha256').update(buffer).digest('hex')
+  const workspace = getWorkspace()
+  const storedPath = path.join('materials', 'screenshots', `${hash}.png`)
+  const fullPath = path.join(workspace.path, storedPath)
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true })
+  fs.writeFileSync(fullPath, buffer)
+  const attachment = createEntity('resource_attachments', {
+    original_filename: `${hash}.png`,
+    stored_path: storedPath,
+    file_path: storedPath,
+    mime_type: 'image/png',
+    hash,
+    size_bytes: buffer.length,
+    linked_entity_type: 'attempt',
+    linked_entity_id: payload.attempt_id,
+    title: 'Attempt screenshot'
+  })
+  return createEntity('attempt_attachments', {
+    attempt_id: payload.attempt_id,
+    question_id: payload.question_id,
+    file_path: storedPath,
+    file_type: 'image',
+    attachment_id: attachment.id,
+    title: 'Attempt screenshot'
+  })
 }
 
 function importMaterialFile(filePath: string, workspacePath: string, linkedType?: string, linkedId?: string) {

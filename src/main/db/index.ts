@@ -37,6 +37,7 @@ type WorkspaceConfig = {
   git_remote?: string | null
   last_backup_at?: string | null
   last_sync_at?: string | null
+  paper_first_migrated_at?: string | null
 }
 
 const now = () => new Date().toISOString()
@@ -46,7 +47,10 @@ const monthKey = () => now().slice(0, 7)
 const literalTextColumns = new Set([
   'raw_text',
   'clean_text',
+  'clean_latex',
   'prompt_text',
+  'prompt_latex',
+  'answer_latex',
   'prompt',
   'answer',
   'schols_twist',
@@ -99,16 +103,15 @@ function writeJson(file: string, data: unknown) {
 
 function naturalKey(table: EntityTable, record: AnyRecord) {
   if (table === 'questions') {
-    return [
-      record.year ?? '',
-      record.paper_number ?? '',
-      record.question_number ?? '',
-      record.subquestion ?? ''
-    ].join('|')
+    return record.id ?? [record.paper_id ?? '', record.year ?? '', record.paper_number ?? '', record.question_number ?? '', record.subquestion ?? ''].join('|')
   }
-  if (table === 'papers') return [record.paper_number ?? '', record.year ?? '', record.name ?? ''].join('|')
-  if (table === 'topic_nodes') return [record.paper_number ?? '', record.topic_name ?? ''].join('|')
-  if (table === 'drill_items') return [record.topic_node_id ?? '', record.prompt ?? ''].join('|')
+  if (table === 'papers') return record.id ?? [record.paper_number ?? '', record.subject_id ?? '', record.source_type ?? '', record.year ?? '', record.paper_name ?? record.name ?? ''].join('|')
+  if (table === 'topics') return record.id ?? [record.paper_number ?? '', record.subject_id ?? '', record.topic_name ?? ''].join('|')
+  if (table === 'topic_nodes') return record.id ?? [record.paper_number ?? '', record.topic_name ?? ''].join('|')
+  if (table === 'drills') return record.id ?? [record.parent_question_id ?? '', record.topic_id ?? '', record.prompt_latex ?? ''].join('|')
+  if (table === 'drill_items') return record.id ?? [record.topic_node_id ?? '', record.prompt ?? ''].join('|')
+  if (table === 'materials') return record.id ?? [record.file_path ?? '', record.url ?? '', record.title ?? ''].join('|')
+  if (table === 'subjects') return record.id ?? [record.paper_number ?? '', record.name ?? ''].join('|')
   if (table === 'source_documents') return [record.title ?? '', record.year ?? '', record.paper_number ?? ''].join('|')
   return record.id
 }
@@ -156,12 +159,72 @@ function normalizeRecord(table: EntityTable, data: AnyRecord, existing?: AnyReco
   }
   normalizeTagFields(record)
 
+  if (table === 'subjects') {
+    record.name = record.name ?? record.subject_name ?? record.id
+    record.title = record.title ?? record.name
+  }
+
+  if (table === 'papers') {
+    record.paper_name = record.paper_name ?? record.name ?? record.title ?? `Paper ${record.paper_number ?? '?'}`
+    record.name = record.name ?? record.paper_name
+    record.subject_id = record.subject_id ?? `PAPER_${record.paper_number ?? 'GEN'}`
+    record.subject_name = record.subject_name ?? record.subject_id
+    record.source_type = record.source_type ?? 'exam'
+    record.title = record.title ?? record.paper_name
+  }
+
+  if (table === 'topics') {
+    record.topic_name = record.topic_name ?? record.title ?? 'Untitled topic'
+    record.topic_family = record.topic_family ?? record.domain_tag ?? null
+    record.roi = Number(record.roi ?? record.roi_score ?? 5)
+    record.rote_score = Number(record.rote_score ?? record.rote_mark ?? 50)
+    record.title = record.title ?? record.topic_name
+  }
+
   if (table === 'questions') {
+    record.paper_id = record.paper_id ?? record.paperId ?? null
+    record.subject_id = record.subject_id ?? record.subjectId ?? guessSubjectId(record.paper_number)
+    record.source_type = record.source_type ?? 'exam'
+    record.topic_id = record.topic_id ?? record.primary_topic_id ?? null
+    record.clean_latex = record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ''
+    record.marks = Number(record.marks ?? record.marks_available ?? 0) || undefined
+    record.tags = record.tags ?? record.topic_tags ?? []
     record.status = record.status ?? (record.topic_tags?.length || record.primary_topic_id ? 'Ready' : 'Triage')
     record.priority = record.priority ?? 'P2'
     record.title =
       record.title ??
       `${record.year ?? 'Unknown'} P${record.paper_number ?? '?'} Q${record.question_number ?? '?'}${record.subquestion ?? ''}`
+  }
+
+  if (table === 'drills') {
+    record.prompt_latex = record.prompt_latex ?? record.prompt ?? ''
+    record.answer_latex = record.answer_latex ?? record.answer ?? ''
+    record.tags = record.tags ?? []
+    record.title = record.title ?? String(record.prompt_latex).slice(0, 90)
+  }
+
+  if (table === 'materials') {
+    record.title = record.title ?? record.original_filename ?? path.basename(String(record.file_path ?? 'Material'))
+    record.material_type = record.material_type ?? materialTypeFromPath(record.file_path ?? record.stored_path ?? record.url)
+    record.file_path = record.file_path ?? record.stored_path ?? null
+    record.tags = record.tags ?? []
+  }
+
+  if (table === 'attempt_attachments') {
+    record.file_type = record.file_type ?? 'image'
+    record.title = record.title ?? 'Attempt attachment'
+  }
+
+  if (table === 'error_tallies') {
+    record.error_type = record.error_type ?? 'concept'
+    record.comment = record.comment ?? record.root_cause ?? ''
+    record.count = Number(record.count ?? 1)
+    record.title = record.title ?? `${record.error_type}: ${record.comment}`.slice(0, 120)
+  }
+
+  if (table === 'plan_blocks') {
+    record.status = record.status ?? 'planned'
+    record.title = record.title ?? 'Study block'
   }
 
   if (table === 'topic_nodes') {
@@ -231,6 +294,22 @@ function normalizeTagFields(record: AnyRecord) {
   }
 }
 
+function guessSubjectId(paperNumber?: number | string | null) {
+  if (paperNumber === undefined || paperNumber === null || paperNumber === '') return 'GENERAL'
+  return `PAPER_${paperNumber}`
+}
+
+function materialTypeFromPath(value?: string | null) {
+  const ext = path.extname(String(value ?? '')).toLowerCase()
+  if (ext === '.pdf') return 'pdf'
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) return 'image'
+  if (ext === '.md') return 'markdown'
+  if (ext === '.txt') return 'text'
+  if (ext === '.tex') return 'latex'
+  if (String(value ?? '').startsWith('http')) return 'url'
+  return 'other'
+}
+
 function computeEpi(record: AnyRecord) {
   const roi = Number(record.roi_score ?? 50)
   const rote = Number(record.rote_mark ?? record.roteability_score ?? 50)
@@ -252,13 +331,18 @@ function singular(table: string) {
 
 function prefixFor(table: EntityTable) {
   const map: Record<EntityTable, string> = {
+    subjects: 'SUBJ',
     papers: 'PAPER',
+    topics: 'TOPIC',
     source_documents: 'SRC',
     questions: 'Q',
     topic_nodes: 'TOP',
+    drills: 'DRILL',
     techniques: 'TECH',
     labels: 'LBL',
     attempts: 'ATT',
+    attempt_attachments: 'AATT',
+    error_tallies: 'ETAL',
     marking_records: 'MARK',
     errors: 'ERR',
     sessions: 'SES',
@@ -269,8 +353,10 @@ function prefixFor(table: EntityTable) {
     derivations: 'DER',
     derivation_attempts: 'DATT',
     founding_documents: 'FDOC',
+    materials: 'MAT',
     resource_attachments: 'ATTACH',
     material_links: 'MLINK',
+    plan_blocks: 'PLAN',
     activity_events: 'ACT',
     cycles: 'CYC',
     projects: 'PROJ',
@@ -407,6 +493,10 @@ function ensureWorkspace(workspacePath: string) {
   setupSqlite(workspacePath)
   loadState(workspacePath)
   if (state.labels.length === 0) seedLabels()
+  if (!workspaceConfig?.paper_first_migrated_at) {
+    createSnapshot('pre-paper-first-refactor')
+    updateWorkspaceConfig({ paper_first_migrated_at: now() })
+  }
   appendActivity('workspace', workspaceConfig?.id ?? 'workspace', 'workspace.opened', { path: workspacePath })
 }
 
@@ -624,20 +714,26 @@ export function parseCsv(csvText: string): AnyRecord[] {
 
 function tableForImport(entity: ImportEntity): EntityTable {
   if (entity === 'materials_manifest') return 'resource_attachments'
+  if (entity === 'drill_items') return 'drill_items'
+  if (entity === 'topic_nodes') return 'topic_nodes'
   return entity
 }
 
 function requiredColumns(entity: ImportEntity) {
   const map: Record<ImportEntity, string[]> = {
-    papers: ['name', 'paper_number'],
+    papers: ['paper_name', 'paper_number', 'subject_id'],
+    topics: ['topic_name'],
     source_documents: ['title', 'doc_type'],
-    questions: ['year', 'paper_number', 'question_number'],
+    questions: ['paper_id', 'paper_number', 'question_number', 'clean_latex'],
     topic_nodes: ['topic_name', 'topic_type'],
     techniques: ['name'],
+    drills: ['prompt_latex', 'drill_type'],
     drill_items: ['prompt', 'answer', 'drill_type'],
     derivations: ['name'],
     attempts: ['question_id', 'mode'],
     errors: ['question_id', 'error_type', 'root_cause'],
+    error_tallies: ['question_id', 'error_type', 'comment'],
+    materials: ['title', 'material_type'],
     materials_manifest: ['original_filename', 'stored_path']
   }
   return map[entity]
@@ -712,6 +808,8 @@ export function createSnapshot(reason = 'manual') {
     ? path.join(currentWorkspacePath, 'backups', 'pre-import')
     : reason.startsWith('pre-restore')
       ? path.join(currentWorkspacePath, 'backups', 'pre-restore')
+    : reason.startsWith('pre-paper-first')
+      ? path.join(currentWorkspacePath, 'backups')
     : reason.startsWith('pre-sync')
       ? path.join(currentWorkspacePath, 'backups', 'pre-sync')
       : reason.startsWith('manual')
@@ -1168,6 +1266,633 @@ export function progressAnalytics() {
   }
 }
 
+function asList(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean)
+  if (typeof value === 'string') return value.split(/[;|,]/).map((item) => item.trim()).filter(Boolean)
+  return []
+}
+
+function toSubject(record: AnyRecord) {
+  const idValue = String(record.subject_id ?? record.id ?? guessSubjectId(record.paper_number))
+  return {
+    id: idValue,
+    name: String(record.subject_name ?? record.name ?? idValue),
+    paper_number: record.paper_number ? Number(record.paper_number) : undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toPaper(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    paper_name: String(record.paper_name ?? record.name ?? record.title ?? `Paper ${record.paper_number ?? '?'}`),
+    paper_number: Number(record.paper_number ?? 0),
+    subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
+    subject_name: String(record.subject_name ?? record.module_code ?? record.subject_id ?? `Paper ${record.paper_number ?? '?'}`),
+    source_type: String(record.source_type ?? 'exam'),
+    year: record.year ? Number(record.year) : undefined,
+    collection_name: record.collection_name ?? undefined,
+    duration_minutes: record.duration_minutes ? Number(record.duration_minutes) : undefined,
+    total_marks: record.total_marks ? Number(record.total_marks) : undefined,
+    notes: record.notes ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toTopic(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    paper_number: record.paper_number ? Number(record.paper_number) : undefined,
+    subject_id: record.subject_id ?? record.module_code ?? undefined,
+    parent_topic_id: record.parent_topic_id ?? record.parent_topic ?? null,
+    topic_name: String(record.topic_name ?? record.title ?? 'Untitled topic'),
+    topic_family: record.topic_family ?? record.domain_tag ?? undefined,
+    roi: record.roi !== undefined ? Number(record.roi) : record.roi_score !== undefined ? Number(record.roi_score) : undefined,
+    rote_score: record.rote_score !== undefined ? Number(record.rote_score) : record.rote_mark !== undefined ? Number(record.rote_mark) : undefined,
+    notes: record.notes ?? record.mastery_standard ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toQuestion(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    paper_id: String(record.paper_id ?? ''),
+    paper_number: Number(record.paper_number ?? 0),
+    subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
+    year: record.year ? Number(record.year) : undefined,
+    source_type: String(record.source_type ?? 'exam'),
+    collection_name: record.collection_name ?? undefined,
+    question_number: String(record.question_number ?? ''),
+    subquestion: record.subquestion ?? undefined,
+    topic_id: record.topic_id ?? record.primary_topic_id ?? undefined,
+    question_type: record.question_type ?? record.asset_type ?? undefined,
+    clean_latex: String(record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ''),
+    marks: record.marks !== undefined ? Number(record.marks) : record.marks_available !== undefined ? Number(record.marks_available) : undefined,
+    difficulty: record.difficulty !== undefined ? Number(record.difficulty) : undefined,
+    tags: asList(record.tags).length ? asList(record.tags) : [...asList(record.topic_tags), ...asList(record.technique_tags)],
+    source_ref: record.source_ref ?? record.source_document_id ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toDrill(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    parent_question_id: record.parent_question_id ?? record.question_id ?? undefined,
+    topic_id: record.topic_id ?? record.topic_node_id ?? undefined,
+    paper_number: record.paper_number ? Number(record.paper_number) : undefined,
+    subject_id: record.subject_id ?? undefined,
+    drill_type: String(record.drill_type ?? 'practice'),
+    prompt_latex: String(record.prompt_latex ?? record.prompt ?? ''),
+    answer_latex: record.answer_latex ?? record.answer ?? undefined,
+    difficulty: record.difficulty !== undefined ? Number(record.difficulty) : undefined,
+    tags: asList(record.tags),
+    source: record.source ?? record.source_type ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toAttempt(record: AnyRecord) {
+  const result =
+    record.result ??
+    (record.score_percent !== undefined
+      ? Number(record.score_percent) >= 80
+        ? 'solved'
+        : Number(record.score_percent) >= 50
+          ? 'shaky'
+          : 'failed'
+      : record.status === 'abandoned'
+        ? 'abandoned'
+        : 'shaky')
+  return {
+    id: String(record.id),
+    question_id: String(record.question_id),
+    result,
+    duration_seconds: record.duration_seconds ? Number(record.duration_seconds) : undefined,
+    comment: record.comment ?? record.reflection_short ?? record.next_action ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toErrorTally(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    question_id: String(record.question_id),
+    attempt_id: record.attempt_id ?? undefined,
+    topic_id: record.topic_id ?? record.topic_node_id ?? undefined,
+    error_type: String(record.error_type ?? 'concept'),
+    comment: String(record.comment ?? record.root_cause ?? ''),
+    count: Number(record.count ?? 1),
+    reattempt_due_at: record.reattempt_due_at ?? record.retest_due_at ?? undefined,
+    resolved_at: record.resolved_at ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function toMaterial(record: AnyRecord) {
+  return {
+    id: String(record.id),
+    title: String(record.title ?? record.original_filename ?? 'Material'),
+    material_type: String(record.material_type ?? materialTypeFromPath(record.file_path ?? record.stored_path ?? record.url)),
+    file_path: record.file_path ?? record.stored_path ?? undefined,
+    url: record.url ?? undefined,
+    paper_number: record.paper_number ? Number(record.paper_number) : undefined,
+    subject_id: record.subject_id ?? undefined,
+    topic_id: record.topic_id ?? undefined,
+    question_id: record.question_id ?? (record.linked_entity_type === 'question' ? record.linked_entity_id : undefined),
+    tags: asList(record.tags),
+    notes: record.notes ?? undefined,
+    created_at: record.created_at ?? now(),
+    updated_at: record.updated_at ?? now()
+  }
+}
+
+function allSubjects() {
+  const map = new Map<string, ReturnType<typeof toSubject>>()
+  for (const subject of state.subjects.map(toSubject)) map.set(subject.id, subject)
+  for (const paper of state.papers.map(toPaper)) {
+    if (!map.has(paper.subject_id)) {
+      map.set(paper.subject_id, {
+        id: paper.subject_id,
+        name: paper.subject_name,
+        paper_number: paper.paper_number,
+        created_at: paper.created_at,
+        updated_at: paper.updated_at
+      })
+    }
+  }
+  for (const question of state.questions.map(toQuestion)) {
+    if (!map.has(question.subject_id)) {
+      map.set(question.subject_id, {
+        id: question.subject_id,
+        name: question.subject_id,
+        paper_number: question.paper_number,
+        created_at: question.created_at,
+        updated_at: question.updated_at
+      })
+    }
+  }
+  return [...map.values()].sort((a, b) => String(a.paper_number ?? 99).localeCompare(String(b.paper_number ?? 99)) || a.name.localeCompare(b.name))
+}
+
+function allTopics() {
+  const topics = [...state.topics.map(toTopic)]
+  for (const legacy of state.topic_nodes.map(toTopic)) {
+    if (!topics.some((topic) => topic.id === legacy.id)) topics.push(legacy)
+  }
+  return topics
+}
+
+function allDrills() {
+  const drills = [...state.drills.map(toDrill)]
+  for (const legacy of state.drill_items.map(toDrill)) {
+    if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy)
+  }
+  return drills
+}
+
+function allMaterials() {
+  const materials = [...state.materials.map(toMaterial)]
+  for (const attachment of state.resource_attachments.map(toMaterial)) {
+    if (!materials.some((material) => material.id === attachment.id)) materials.push(attachment)
+  }
+  return materials
+}
+
+export function listSubjects() {
+  return allSubjects()
+}
+
+export function listVaultPapers() {
+  return state.papers.map(toPaper)
+}
+
+export function listPaperTree(filters: AnyRecord = {}) {
+  const questions = state.questions.map(toQuestion)
+  const attempts = state.attempts.map(toAttempt)
+  const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)]
+  const filteredQuestions = questions.filter((question) => {
+    if (filters.paper_number && Number(question.paper_number) !== Number(filters.paper_number)) return false
+    if (filters.subject_id && question.subject_id !== filters.subject_id) return false
+    if (filters.source_type && question.source_type !== filters.source_type) return false
+    if (filters.year_or_collection) {
+      const key = question.year ? String(question.year) : question.collection_name ?? ''
+      if (key !== String(filters.year_or_collection)) return false
+    }
+    return true
+  })
+  const metricFor = (items: typeof questions) => ({
+    questions: items.length,
+    attempted: attempts.filter((attempt) => items.some((question) => question.id === attempt.question_id)).length,
+    errors: errors.filter((error) => items.some((question) => question.id === error.question_id) && !error.resolved_at).reduce((sum, error) => sum + Number(error.count ?? 1), 0),
+    neglected_days: neglectedDays(items, attempts)
+  })
+  const paperNumbers = Array.from(new Set(questions.map((question) => question.paper_number))).filter(Boolean)
+  const papers = paperNumbers.map((paperNumber) => {
+    const paperRecords = state.papers.map(toPaper).filter((paper) => Number(paper.paper_number) === Number(paperNumber))
+    const base = paperRecords[0] ?? {
+      id: `paper-${paperNumber}`,
+      paper_name: `Paper ${paperNumber}`,
+      paper_number: Number(paperNumber),
+      subject_id: guessSubjectId(paperNumber),
+      subject_name: `Paper ${paperNumber}`,
+      source_type: 'exam',
+      created_at: now(),
+      updated_at: now()
+    }
+    return { ...base, ...metricFor(questions.filter((question) => question.paper_number === paperNumber)) }
+  })
+  const subjects = allSubjects()
+    .filter((subject) => !filters.paper_number || Number(subject.paper_number) === Number(filters.paper_number))
+    .map((subject) => ({ ...subject, ...metricFor(questions.filter((question) => question.subject_id === subject.id)) }))
+  const sources = Array.from(new Set(filteredQuestions.map((question) => question.source_type))).map((sourceType) => ({
+    source_type: sourceType,
+    label: sourceLabel(sourceType),
+    ...metricFor(filteredQuestions.filter((question) => question.source_type === sourceType))
+  }))
+  const collections = Array.from(new Set(filteredQuestions.map((question) => (question.year ? String(question.year) : question.collection_name ?? 'Unsorted')))).map((key) => ({
+    key,
+    label: key,
+    year: /^\d{4}$/.test(key) ? Number(key) : undefined,
+    collection_name: /^\d{4}$/.test(key) ? undefined : key,
+    ...metricFor(filteredQuestions.filter((question) => (question.year ? String(question.year) : question.collection_name ?? 'Unsorted') === key))
+  }))
+  const questionRows = filteredQuestions
+    .map((question) => {
+      const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id)
+      return {
+        ...question,
+        attempt_count: questionAttempts.length,
+        error_count: errors.filter((error) => error.question_id === question.id && !error.resolved_at).length,
+        last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result
+      }
+    })
+    .sort(questionSort)
+  return { papers, subjects, sources, collections, questions: questionRows }
+}
+
+function sourceLabel(sourceType: string) {
+  const labels: Record<string, string> = {
+    exam: 'Core Exams',
+    mock: 'Mocks',
+    diagnostic: 'Diagnostics',
+    tutorial: 'Tutorials',
+    class_test: 'Class Tests',
+    ai_simulated: 'AI Simulated Papers'
+  }
+  return labels[sourceType] ?? sourceType
+}
+
+function neglectedDays(questions: ReturnType<typeof toQuestion>[], attempts: ReturnType<typeof toAttempt>[]) {
+  const latest = attempts
+    .filter((attempt) => questions.some((question) => question.id === attempt.question_id))
+    .map((attempt) => new Date(attempt.created_at).getTime())
+    .sort((a, b) => b - a)[0]
+  if (!latest) return questions.length ? 999 : 0
+  return Math.max(0, Math.floor((Date.now() - latest) / 86_400_000))
+}
+
+function questionSort(a: ReturnType<typeof toQuestion>, b: ReturnType<typeof toQuestion>) {
+  return (
+    Number(a.question_number) - Number(b.question_number) ||
+    String(a.question_number).localeCompare(String(b.question_number)) ||
+    String(a.subquestion ?? '').localeCompare(String(b.subquestion ?? ''))
+  )
+}
+
+export function listVaultTopics(filters: AnyRecord = {}) {
+  const topics = allTopics()
+  if (!filters || Object.keys(filters).length === 0) return topics
+  return topics.filter((topic) => {
+    if (filters.paper_number && Number(topic.paper_number) !== Number(filters.paper_number)) return false
+    if (filters.subject_id && topic.subject_id !== filters.subject_id) return false
+    if (filters.search) {
+      const haystack = [topic.topic_name, topic.topic_family, topic.notes].join(' ').toLowerCase()
+      if (!haystack.includes(String(filters.search).toLowerCase())) return false
+    }
+    return true
+  })
+}
+
+export function getTopicDetail(topicId: string) {
+  const topic = allTopics().find((item) => item.id === topicId)
+  if (!topic) throw new Error(`Missing topic ${topicId}`)
+  const questions = state.questions.map(toQuestion).filter((question) => question.topic_id === topic.id || question.tags.includes(topic.topic_name) || question.tags.includes(topic.topic_family ?? ''))
+  const drills = allDrills().filter((drill) => drill.topic_id === topic.id || questions.some((question) => question.id === drill.parent_question_id))
+  const errors = [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.topic_id === topic.id || questions.some((question) => question.id === error.question_id))
+  const materials = allMaterials().filter((material) => material.topic_id === topic.id || questions.some((question) => question.id === material.question_id))
+  return {
+    topic,
+    questions,
+    drills,
+    errors,
+    materials,
+    metrics: {
+      questions: questions.length,
+      attempted: state.attempts.map(toAttempt).filter((attempt) => questions.some((question) => question.id === attempt.question_id)).length,
+      errors: errors.length,
+      neglected_days: neglectedDays(questions, state.attempts.map(toAttempt))
+    }
+  }
+}
+
+export function getQuestionDetail(questionId: string) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  if (!question) throw new Error(`Missing question ${questionId}`)
+  const paperQuestions = state.questions
+    .map(toQuestion)
+    .filter((item) => item.paper_id === question.paper_id || (item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)))
+    .sort(questionSort)
+  const index = paperQuestions.findIndex((item) => item.id === question.id)
+  return {
+    question,
+    attempts: state.attempts.map(toAttempt).filter((attempt) => attempt.question_id === question.id),
+    errors: [...state.error_tallies.map(toErrorTally), ...state.errors.map(toErrorTally)].filter((error) => error.question_id === question.id),
+    drills: listQuestionDrills(question.id),
+    materials: listMaterialsForContext({ linked_type: 'question', linked_id: question.id }),
+    similar: listSimilarQuestions(question.id),
+    previous: paperQuestions[index - 1] ?? null,
+    next: paperQuestions[index + 1] ?? null
+  }
+}
+
+export function listSimilarQuestions(questionId: string) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  if (!question) return []
+  return state.questions
+    .map(toQuestion)
+    .filter((item) => item.id !== question.id)
+    .filter((item) => item.question_type === question.question_type || item.topic_id === question.topic_id || item.tags.some((tag) => question.tags.includes(tag)))
+    .slice(0, 20)
+}
+
+export function listQuestionDrills(questionId: string) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === questionId)
+  if (!question) return []
+  return allDrills()
+    .filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag)))
+    .slice(0, 30)
+}
+
+export function createAttemptSimple(payload: AnyRecord) {
+  const question = state.questions.find((item) => item.id === payload.question_id)
+  if (!question) throw new Error(`Missing question ${payload.question_id}`)
+  const active = getActiveSession().session
+  const durationSeconds = Number(payload.duration_seconds ?? active?.elapsed_seconds ?? elapsedForSession(active) ?? 0) || undefined
+  const attempt = createEntity('attempts', {
+    question_id: payload.question_id,
+    result: payload.result,
+    duration_seconds: durationSeconds,
+    comment: payload.comment ?? null,
+    status: 'completed',
+    mode: 'paper_first',
+    title: `${payload.result} - ${question.title ?? question.id}`
+  })
+  if (payload.result === 'solved') {
+    updateEntity('questions', payload.question_id, { status: 'Marked', retest_due_at: null })
+  } else {
+    updateEntity('questions', payload.question_id, { status: 'Reattempt Due', retest_due_at: addDays(payload.result === 'shaky' ? 3 : 1) })
+  }
+  return toAttempt(attempt)
+}
+
+export function createErrorTallySimple(payload: AnyRecord) {
+  const existing = state.error_tallies.find(
+    (item) =>
+      item.question_id === payload.question_id &&
+      item.error_type === payload.error_type &&
+      String(item.comment ?? '').trim() === String(payload.comment ?? '').trim() &&
+      !item.resolved_at
+  )
+  if (existing) {
+    return toErrorTally(updateEntity('error_tallies', existing.id, { count: Number(existing.count ?? 1) + 1, reattempt_due_at: payload.reattempt_due_at ?? existing.reattempt_due_at }))
+  }
+  const question = state.questions.find((item) => item.id === payload.question_id)
+  const tally = createEntity('error_tallies', {
+    question_id: payload.question_id,
+    attempt_id: payload.attempt_id ?? null,
+    topic_id: payload.topic_id ?? question?.topic_id ?? question?.primary_topic_id ?? null,
+    error_type: payload.error_type,
+    comment: payload.comment,
+    count: 1,
+    reattempt_due_at: payload.reattempt_due_at ?? addDays(1)
+  })
+  if (question) updateEntity('questions', question.id, { status: 'Reattempt Due', retest_due_at: tally.reattempt_due_at })
+  return toErrorTally(tally)
+}
+
+export function listErrorTallies(filters: AnyRecord = {}) {
+  return state.error_tallies.map(toErrorTally).filter((error) => {
+    if (filters.question_id && error.question_id !== filters.question_id) return false
+    if (filters.topic_id && error.topic_id !== filters.topic_id) return false
+    return true
+  })
+}
+
+export function resolveErrorTally(errorId: string) {
+  return toErrorTally(updateEntity('error_tallies', errorId, { resolved_at: now() }))
+}
+
+export function listReattemptQueueSimple() {
+  const today = dayKey()
+  const attempts = state.attempts.map(toAttempt)
+  const errors = state.error_tallies.map(toErrorTally)
+  return state.questions
+    .map(toQuestion)
+    .flatMap((question) => {
+      const latest = attempts.filter((attempt) => attempt.question_id === question.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
+      const questionErrors = errors.filter((error) => error.question_id === question.id && !error.resolved_at)
+      const dueError = questionErrors.find((error) => !error.reattempt_due_at || String(error.reattempt_due_at) <= today)
+      const badAttempt = latest && ['shaky', 'failed', 'abandoned'].includes(String(latest.result))
+      if (!badAttempt && !dueError && questionErrors.reduce((sum, error) => sum + error.count, 0) < 3) return []
+      const reason = dueError
+        ? `${dueError.error_type} error - ${dueError.comment}`
+        : badAttempt
+          ? `Last result was ${latest.result}`
+          : 'High error tally'
+      return [{
+        question,
+        reason,
+        error_id: dueError?.id,
+        error_count: questionErrors.reduce((sum, error) => sum + error.count, 0),
+        last_result: latest?.result,
+        due_at: dueError?.reattempt_due_at
+      }]
+    })
+    .sort((a, b) => String(a.due_at ?? '').localeCompare(String(b.due_at ?? '')) || b.error_count - a.error_count)
+}
+
+export function snoozeReattempt(payload: AnyRecord) {
+  return updateEntity('error_tallies', payload.error_id, { reattempt_due_at: payload.reattempt_due_at })
+}
+
+export function listMaterialsForContext(payload: AnyRecord) {
+  const linkedType = payload.linked_type ?? payload.linkedType
+  const linkedId = payload.linked_id ?? payload.linkedId
+  return allMaterials().filter((material) => {
+    if (!linkedType || !linkedId) return true
+    if (linkedType === 'question' && material.question_id === linkedId) return true
+    if (linkedType === 'topic' && material.topic_id === linkedId) return true
+    if (linkedType === 'paper' && String(material.paper_number) === String(linkedId)) return true
+    return state.material_links.some((link) => link.material_id === material.id && link.linked_type === linkedType && link.linked_id === linkedId)
+  })
+}
+
+export function listPlanBlocks(filters: AnyRecord = {}) {
+  const start = filters.start_at ? String(filters.start_at) : ''
+  const end = filters.end_at ? String(filters.end_at) : ''
+  return state.plan_blocks
+    .filter((block) => !start || String(block.end_at ?? block.start_at) >= start)
+    .filter((block) => !end || String(block.start_at) <= end)
+    .sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
+}
+
+export function createPlanBlock(payload: AnyRecord) {
+  return createEntity('plan_blocks', payload)
+}
+
+export function updatePlanBlock(blockId: string, patch: AnyRecord) {
+  return updateEntity('plan_blocks', blockId, patch)
+}
+
+export function deletePlanBlock(blockId: string) {
+  return archiveEntity('plan_blocks', blockId)
+}
+
+export function getActiveSession() {
+  const activeRaw = state.sessions.find((session) => ['active', 'paused'].includes(session.status)) ?? null
+  const session = activeRaw
+    ? {
+        id: String(activeRaw.id),
+        active_question_id: activeRaw.active_question_id ?? activeRaw.question_id ?? undefined,
+        active_plan_block_id: activeRaw.active_plan_block_id ?? undefined,
+        title: String(activeRaw.title ?? 'Active work'),
+        started_at: activeRaw.started_at ?? undefined,
+        paused_at: activeRaw.paused_at ?? undefined,
+        completed_at: activeRaw.completed_at ?? undefined,
+        elapsed_seconds: elapsedForSession(activeRaw),
+        status: activeRaw.status,
+        created_at: activeRaw.created_at,
+        updated_at: activeRaw.updated_at
+      }
+    : null
+  const question = session?.active_question_id ? state.questions.map(toQuestion).find((item) => item.id === session.active_question_id) ?? null : null
+  const planBlock = session?.active_plan_block_id ? state.plan_blocks.find((item) => item.id === session.active_plan_block_id) ?? null : null
+  return { session, question, plan_block: planBlock }
+}
+
+function elapsedForSession(session?: AnyRecord | null) {
+  if (!session?.started_at) return Number(session?.elapsed_seconds ?? 0)
+  const end = session.status === 'paused' && session.paused_at ? new Date(session.paused_at).getTime() : Date.now()
+  return Math.max(0, Math.floor((end - new Date(session.started_at).getTime()) / 1000))
+}
+
+export function startSessionForQuestion(payload: AnyRecord) {
+  const question = state.questions.map(toQuestion).find((item) => item.id === payload.question_id)
+  if (!question) throw new Error(`Missing question ${payload.question_id}`)
+  for (const session of state.sessions.filter((item) => item.status === 'active')) {
+    updateEntity('sessions', session.id, { status: 'paused', paused_at: now(), elapsed_seconds: elapsedForSession(session) })
+  }
+  createEntity('sessions', {
+    active_question_id: question.id,
+    active_plan_block_id: payload.plan_block_id ?? null,
+    title: `Attempt ${question.question_number}${question.subquestion ?? ''}`,
+    status: 'active',
+    started_at: now(),
+    planned_duration_minutes: payload.planned_duration_minutes ?? 25,
+    session_type: 'Question'
+  })
+  updateEntity('questions', question.id, { status: 'Active' })
+  return getActiveSession()
+}
+
+export function pauseActiveSession() {
+  const active = state.sessions.find((session) => session.status === 'active')
+  if (!active) return getActiveSession()
+  updateEntity('sessions', active.id, { status: 'paused', paused_at: now(), elapsed_seconds: elapsedForSession(active) })
+  return getActiveSession()
+}
+
+export function resumeActiveSession() {
+  const active = state.sessions.find((session) => session.status === 'paused')
+  if (!active) return getActiveSession()
+  updateEntity('sessions', active.id, { status: 'active', started_at: now(), paused_at: null })
+  return getActiveSession()
+}
+
+export function completeActiveSession() {
+  const active = state.sessions.find((session) => ['active', 'paused'].includes(session.status))
+  if (!active) return getActiveSession()
+  updateEntity('sessions', active.id, { status: 'completed', completed_at: now(), elapsed_seconds: elapsedForSession(active) })
+  return getActiveSession()
+}
+
+export function abandonActiveSession() {
+  const active = state.sessions.find((session) => ['active', 'paused'].includes(session.status))
+  if (!active) return getActiveSession()
+  updateEntity('sessions', active.id, { status: 'abandoned', completed_at: now(), elapsed_seconds: elapsedForSession(active) })
+  return getActiveSession()
+}
+
+export function simplifiedAnalytics() {
+  const tree = listPaperTree()
+  const topics = allTopics()
+  const questions = state.questions.map(toQuestion)
+  const attempts = state.attempts.map(toAttempt)
+  const errors = state.error_tallies.map(toErrorTally)
+  const errorsByType = Array.from(errors.reduce((acc, error) => acc.set(error.error_type, (acc.get(error.error_type) ?? 0) + error.count), new Map<string, number>())).map(([error_type, count]) => ({ error_type, count }))
+  const errorsByTopic = topics.map((topic) => ({
+    topic_id: topic.id,
+    topic_name: topic.topic_name,
+    count: errors.filter((error) => error.topic_id === topic.id).reduce((sum, error) => sum + error.count, 0)
+  })).filter((item) => item.count > 0)
+  const attemptsByDay = Array.from({ length: 28 }, (_, index) => {
+    const date = new Date()
+    date.setUTCDate(date.getUTCDate() - (27 - index))
+    const key = date.toISOString().slice(0, 10)
+    const dayAttempts = attempts.filter((attempt) => String(attempt.created_at).startsWith(key))
+    return {
+      date: key,
+      solved: dayAttempts.filter((attempt) => attempt.result === 'solved').length,
+      shaky: dayAttempts.filter((attempt) => attempt.result === 'shaky').length,
+      failed: dayAttempts.filter((attempt) => attempt.result === 'failed').length,
+      abandoned: dayAttempts.filter((attempt) => attempt.result === 'abandoned').length
+    }
+  })
+  const reattempts = listReattemptQueueSimple()
+  return {
+    neglectedPapers: tree.papers.map((paper) => ({ paper_number: paper.paper_number, label: paper.paper_name, neglected_days: paper.neglected_days ?? 0, questions: paper.questions, attempted: paper.attempted })),
+    neglectedTopics: topics.map((topic) => {
+      const topicQuestions = questions.filter((question) => question.topic_id === topic.id)
+      return {
+        topic_id: topic.id,
+        topic_name: topic.topic_name,
+        neglected_days: neglectedDays(topicQuestions, attempts),
+        questions: topicQuestions.length,
+        attempted: attempts.filter((attempt) => topicQuestions.some((question) => question.id === attempt.question_id)).length
+      }
+    }),
+    errorsByType,
+    errorsByTopic,
+    attemptsByDay,
+    reattemptLoad: {
+      overdue: reattempts.filter((item) => item.due_at && item.due_at < dayKey()).length,
+      dueToday: reattempts.filter((item) => !item.due_at || item.due_at <= dayKey()).length,
+      highTally: reattempts.filter((item) => item.error_count >= 3).length
+    },
+    recentErrors: errors.slice(-20).reverse(),
+    neverAttemptedQuestions: questions.filter((question) => !attempts.some((attempt) => attempt.question_id === question.id)).slice(0, 50)
+  }
+}
+
 export function logFocusEvent(payload: AnyRecord) {
   return createEntity('focus_events', {
     session_id: payload.session_id,
@@ -1322,15 +2047,20 @@ export function replayEvents() {
 }
 
 export const TEMPLATE_FILES: Record<string, string> = {
-  'papers.csv': `paper_id,name,paper_number,year,duration_minutes,source_type,notes
-PAPER-2024-1,Engineering Scholarship Paper I 2024,1,2024,180,schols,
-PAPER-2024-2,Engineering Scholarship Paper II 2024,2,2024,180,schols,
+  'papers.csv': `paper_id,paper_name,paper_number,subject_id,subject_name,source_type,year,collection_name,duration_minutes,total_marks,notes
+P1-MATH-2024,Paper I Mathematics,1,MATH,Mathematics,exam,2024,Schols 2024,180,100,
+P2-THERMO-TUT10,Paper II Thermodynamics Tutorial 10,2,THERMO,Thermodynamics,tutorial,,Tutorial 10,60,40,
+`,
+  'topics.csv': `topic_id,paper_number,subject_id,parent_topic_id,topic_name,topic_family,roi,rote_score,notes
+TOPIC-VECTORS-001,1,MATH,,3D Vector Geometry,Linear Algebra,9,90,Common exam construction topic
+TOPIC-THERMO-001,2,THERMO,,Thermal Expansion,Thermodynamics,8,70,Kelvin conversions and setup traps
 `,
   'source_documents.csv': `source_document_id,title,doc_type,paper_number,year,module_code,file_path,ocr_status,page_count,notes
 SRC-001,2024 Engineering Schols Paper II,past_paper,2,2024,,materials/papers/2024_paper_2.pdf,complete,12,
 `,
-  'questions.csv': `question_id,year,paper_number,question_number,subquestion,page_start,page_end,raw_text,clean_text,content_format,marks_available,estimated_minutes,primary_topic_id,topic_tags,technique_tags,difficulty,source_document_id,schols_twist,status,domain_tag,topic_family,asset_type
-Q-2024-P2-03A,2024,2,3,a,4,4,"Raw OCR text with LaTeX: Find $M(x)$ for a beam with load $w(x)=kx$.","Find the bending moment $M(x)$ if \\(\\frac{dV}{dx}=-w(x)\\). Use \\[\\frac{dM}{dx}=V(x)\\] and state boundary conditions.",latex,20,25,TOP-P2-STAT-001,"Statics;Beams","Tech-FBD;Tech-Moments",4,SRC-001,"Non-obvious support reaction geometry with $R_A$ and $R_B$",Ready,P2-Mechanics,T-Statics-Structures,Type-PPQ
+  'questions.csv': `question_id,paper_id,paper_number,subject_id,year,source_type,collection_name,question_number,subquestion,topic_id,question_type,clean_latex,marks,difficulty,tags,source_ref
+Q-2024-P1-01A,P1-MATH-2024,1,MATH,2024,exam,Schols 2024,1,a,TOPIC-VECTORS-001,line_equation,"Find the vector equation of the line through \\((1,2,3)\\) and \\((4,5,6)\\).",10,3,"vectors;line;points",Schols 2024 P1
+Q-TUT10-THERMO-01,P2-THERMO-TUT10,2,THERMO,,tutorial,Tutorial 10,1,,TOPIC-THERMO-001,unit_conversion,"A gas volume is quoted at \\(25^\\circ C\\). Convert to Kelvin before using \\(pV=nRT\\).",8,2,"thermo;kelvin;setup",Tutorial 10
 `,
   'topic_nodes.csv': `topic_id,paper_number,module_code,topic_name,parent_topic,topic_type,domain_tag,topic_family,technique_tags,asset_type,roi_band,roi_score,rote_mark,friction_score,exam_frequency,mastery_standard,target_reps,status
 TOP-P3-CIR-001,3,1E6,Thevenin Equivalent,Circuit Theorems,problem_type,P3-Elec,T-AnalogueCircuits,Tech-TheveninTheorem,Type-PPQ,HIGH,90,75,35,7,timed_question,40,Active
@@ -1341,6 +2071,9 @@ TECH-THEVENIN,Tech-TheveninTheorem,P3-Elec,T-AnalogueCircuits,HIGH,80,"Linearity
   'drill_items.csv': `drill_id,topic_node_id,paper_id,question_id,derivation_id,drill_type,prompt,answer,content_format,target_seconds,difficulty,next_due_at,tags
 DRILL-001,TOP-P3-CIR-001,,,,flash,"State Thevenin theorem and write $V_{th}$ in terms of the open-circuit voltage.","Any linear network can be replaced by $V_{th}$ in series with $R_{th}$.",latex,5,2,2026-05-05,"circuits;thevenin"
 `,
+  'drills.csv': `drill_id,parent_question_id,topic_id,paper_number,subject_id,drill_type,prompt_latex,answer_latex,difficulty,tags,source
+DRILL-Q-2024-P1-01A-001,Q-2024-P1-01A,TOPIC-VECTORS-001,1,MATH,similar_question,"Find the vector equation of a line through \\((0,1,2)\\) and \\((3,4,5)\\).","",3,"vectors;line;exam-like",AI generated from Q-2024-P1-01A
+`,
   'derivations.csv': `derivation_id,topic_node_id,name,final_form,skeleton_steps,common_failures,prerequisites,content_format,mastery_state
 DER-001,TOP-P2-BEAM-001,Euler-Bernoulli bending equation,"\\[\\frac{M}{I}=\\frac{\\sigma}{y}=\\frac{E}{R}\\]","Assume plane sections; relate strain to curvature; apply Hooke; connect stress resultants","Wrong neutral axis; wrong second moment","Hooke's law; curvature; moment of area",latex,Active
 `,
@@ -1350,8 +2083,14 @@ ATT-001,Q-2024-P2-03A,SES-001,1,kill_zone,2026-05-04T09:00:00.000Z,2026-05-04T09
   'errors.csv': `error_id,attempt_id,question_id,topic_node_id,error_type,error_subtype,severity,root_cause,lost_marks_estimate,fix_action,status,retest_due_at
 ERR-001,ATT-001,Q-2024-P2-03A,TOP-P2-STAT-001,setup_failure,FBD_missing_force,award_killer,"Ignored horizontal reaction at pin",5,"Do 3 pin-support FBD drills",Open,2026-05-06
 `,
+  'error_tallies.csv': `error_id,question_id,attempt_id,topic_id,error_type,comment,count,reattempt_due_at,resolved_at
+ERRT-Q-TUT10-THERMO-01-001,Q-TUT10-THERMO-01,,TOPIC-THERMO-001,memory,"forgot Kelvin conversion",1,2026-05-06,
+`,
   'materials_manifest.csv': `attachment_id,original_filename,stored_path,mime_type,hash,size_bytes,linked_entity_type,linked_entity_id
 ATTACH-001,2024_paper_2.pdf,materials/papers/2024_paper_2.pdf,application/pdf,,0,paper,PAPER-2024-2
+`,
+  'materials.csv': `material_id,title,material_type,file_path,url,paper_number,subject_id,topic_id,question_id,tags,notes
+MAT-THERMO-TUT10,Thermo Tutorial 10,pdf,C:\\Schols\\Thermo\\Tutorial10.pdf,,2,THERMO,TOPIC-THERMO-001,,"tutorial;thermo",
 `,
   'global_import_schema.csv': `kind,id,title,paper_number,year,question_number,subquestion,primary_topic_id,topic_name,domain_tag,topic_family,technique_tags,asset_type,content_format,text,source_document_id,linked_attachment_path,status,priority
 topic,TOP-P2-STAT-001,Statics and support reactions,2,,,,,Statics and support reactions,P2-Mechanics,T-Statics-Structures,"Tech-FBD;Tech-Moments",Type-Topic,plain,,,,Active,P1

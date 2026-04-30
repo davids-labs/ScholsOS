@@ -61,6 +61,30 @@ textarea {
 }
 
 @layer components {
+  .paper-first-shell {
+    @apply flex h-screen overflow-hidden bg-ghost-950 text-ghost-200;
+  }
+
+  .control-panel {
+    @apply flex w-[244px] shrink-0 flex-col border-r border-ghost-800 bg-ghost-900 transition-all;
+  }
+
+  .control-panel-collapsed {
+    @apply w-[64px];
+  }
+
+  .arena-screen {
+    @apply min-w-0 flex-1 overflow-auto;
+  }
+
+  .action-panel {
+    @apply flex w-[380px] shrink-0 flex-col border-l border-ghost-800 bg-ghost-900/80 transition-all;
+  }
+
+  .action-panel-collapsed {
+    @apply w-[64px] items-center;
+  }
+
   .page {
     @apply mx-auto w-full max-w-[1380px] px-8 py-6;
   }
