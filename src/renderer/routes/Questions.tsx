@@ -1,11 +1,11 @@
 import React from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Camera, ChevronDown, Edit3, Filter, Play, Plus, Search, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Camera, ChevronDown, Edit3, Filter, Images, Play, Plus, Search, Trash2, Upload, X } from 'lucide-react'
 import { api, useAsyncData } from '../api'
 import { clipboardFileToDataUrl, readClipboardImageDataUrl } from '../clipboardImage'
 import { ErrorState, LoadingState, PageHeader } from '../components'
 import { LatexText } from '../LatexText'
-import type { PaperTree, VaultTopic } from '@shared/types'
+import type { PaperTree, QuestionDetail, VaultMaterial, VaultTopic } from '@shared/types'
 
 type QuestionRow = PaperTree['questions'][number]
 
@@ -267,10 +267,12 @@ function QuestionCard({
   const [topicId, setTopicId] = React.useState(question.topic_id ?? '')
   const [status, setStatus] = React.useState('')
   const [showDrop, setShowDrop] = React.useState(false)
+  const [screenshotsOpen, setScreenshotsOpen] = React.useState(false)
   const image = useAsyncData(
     () => question.image_material_id ? api.materials.readDataUrl(question.image_material_id) : Promise.resolve(null),
     [question.image_material_id]
   )
+  const screenshotCount = question.image_materials?.length ?? (question.image_material_id ? 1 : 0)
 
   async function saveEdit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -335,6 +337,16 @@ function QuestionCard({
             className="button"
             onClick={(event) => {
               event.stopPropagation()
+              setScreenshotsOpen(true)
+            }}
+          >
+            <Images size={13} />
+            {screenshotCount ? `${screenshotCount} shots` : 'Shots'}
+          </button>
+          <button
+            className="button"
+            onClick={(event) => {
+              event.stopPropagation()
               navigate(`/questions/${question.id}`)
             }}
           >
@@ -371,7 +383,7 @@ function QuestionCard({
         }}
         onClose={() => setShowDrop(false)}
       />
-      <details className="mt-2">
+      <details className="mt-2" onClick={(event) => event.stopPropagation()}>
         <summary className="cursor-pointer list-none text-[11px] uppercase text-ghost-500">More</summary>
         <div className="mt-2 grid gap-2 border-t border-ghost-800 pt-2 sm:grid-cols-3">
           <button
@@ -394,6 +406,16 @@ function QuestionCard({
             Edit
           </button>
           <button
+            className="button"
+            onClick={(event) => {
+              event.stopPropagation()
+              setScreenshotsOpen(true)
+            }}
+          >
+            <Images size={13} />
+            Screenshots
+          </button>
+          <button
             className="button-danger"
             onClick={async () => {
               await api.entities.archive('questions', question.id)
@@ -406,7 +428,7 @@ function QuestionCard({
         </div>
       </details>
       {editing ? (
-        <form className="mt-3 space-y-2 border-t border-ghost-800 pt-3" onSubmit={saveEdit}>
+        <form className="mt-3 space-y-2 border-t border-ghost-800 pt-3" onClick={(event) => event.stopPropagation()} onSubmit={saveEdit}>
           <select className="select w-full" value={topicId} onChange={(event) => setTopicId(event.target.value)}>
             <option value="">untagged</option>
             {topics.map((item) => (
@@ -419,7 +441,163 @@ function QuestionCard({
           <button className="button-primary w-full" type="submit">Save <kbd>Enter</kbd></button>
         </form>
       ) : null}
+      {screenshotsOpen ? (
+        <QuestionScreenshotManager
+          question={question}
+          onClose={() => setScreenshotsOpen(false)}
+          onChanged={onChanged}
+        />
+      ) : null}
     </article>
+  )
+}
+
+function QuestionScreenshotManager({
+  question,
+  onClose,
+  onChanged
+}: {
+  question: QuestionRow
+  onClose: () => void
+  onChanged: () => Promise<unknown>
+}) {
+  const detail = useAsyncData(() => api.vault.questionDetail(question.id), [question.id])
+  const [status, setStatus] = React.useState('')
+  const materials = (detail.data as QuestionDetail | null)?.materials ?? []
+  const images = materials.filter((material) => material.material_type === 'image').sort(materialOrder)
+
+  async function refresh(message: string) {
+    await Promise.all([detail.reload(), onChanged()])
+    setStatus(message)
+  }
+
+  async function addFromClipboard() {
+    setStatus('reading clipboard')
+    const dataUrl = await readClipboardImageDataUrl().catch(() => null)
+    await api.materials.attachClipboardImage(dataUrl ?? undefined, 'question', question.id)
+    await refresh('screenshot added')
+  }
+
+  async function importFiles() {
+    setStatus('importing files')
+    await api.materials.chooseAndImport('question', question.id)
+    await refresh('file import added')
+  }
+
+  async function moveImage(index: number, direction: -1 | 1) {
+    const nextIndex = index + direction
+    if (nextIndex < 0 || nextIndex >= images.length) return
+    const ordered = [...images]
+    const [picked] = ordered.splice(index, 1)
+    ordered.splice(nextIndex, 0, picked)
+    setStatus('saving order')
+    await Promise.all(
+      ordered.map((material, sortOrder) =>
+        api.entities.update(materialTable(material), material.id, { sort_order: sortOrder })
+      )
+    )
+    await refresh('order saved')
+  }
+
+  async function archiveImage(material: VaultMaterial) {
+    setStatus('archiving screenshot')
+    await api.entities.archive(materialTable(material), material.id)
+    await refresh('screenshot archived')
+  }
+
+  async function deleteImage(material: VaultMaterial) {
+    const ok = window.confirm('Delete this screenshot record and its stored image file?')
+    if (!ok) return
+    setStatus('deleting screenshot')
+    await api.entities.delete(materialTable(material), material.id, { deleteStoredFile: true })
+    await refresh('screenshot deleted')
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 px-4 pt-[6vh]" onMouseDown={onClose}>
+      <div
+        className="mx-auto flex max-h-[88vh] w-full max-w-5xl flex-col rounded-md border border-ghost-800 bg-ghost-950 p-4"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="chrome-label">Question Screenshots</div>
+            <div className="mt-1 text-[12px] text-ghost-500">
+              P{question.paper_number} Q{question.question_number}{question.subquestion ?? ''} - {images.length} screenshot{images.length === 1 ? '' : 's'}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="button" onClick={addFromClipboard}>
+              <Camera size={13} />
+              Paste
+            </button>
+            <button className="button" onClick={importFiles}>
+              <Upload size={13} />
+              Import
+            </button>
+            <button className="button" onClick={onClose}>Close</button>
+          </div>
+        </div>
+
+        {detail.loading ? (
+          <div className="grid min-h-[260px] place-items-center text-sm text-ghost-500">Loading screenshots...</div>
+        ) : detail.error ? (
+          <ErrorState message={detail.error} />
+        ) : (
+          <div className="min-h-0 overflow-y-auto pr-1">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {images.map((material, index) => (
+                <div key={material.id} className="rounded-md border border-ghost-800 bg-ghost-900 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-[11px] uppercase text-ghost-500">
+                    <span>#{index + 1}</span>
+                    <span className="truncate">{material.title}</span>
+                  </div>
+                  <ScreenshotThumb material={material} />
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button className="button" disabled={index === 0} onClick={() => moveImage(index, -1)}>
+                      <ArrowUp size={13} />
+                      Up
+                    </button>
+                    <button className="button" disabled={index === images.length - 1} onClick={() => moveImage(index, 1)}>
+                      <ArrowDown size={13} />
+                      Down
+                    </button>
+                    <button className="button" onClick={() => archiveImage(material)}>
+                      Archive
+                    </button>
+                    <button className="button-danger" onClick={() => deleteImage(material)}>
+                      Delete file
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {!images.length ? (
+              <div className="grid min-h-[260px] place-items-center rounded-md border border-ghost-800 bg-ghost-900 text-center text-sm text-ghost-500">
+                Paste or import screenshots for this question.
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        {status ? <div className="mt-3 text-[12px] text-ghost-500">{status}</div> : null}
+      </div>
+    </div>
+  )
+}
+
+function ScreenshotThumb({ material }: { material: VaultMaterial }) {
+  const image = useAsyncData(() => api.materials.readDataUrl(material.id), [material.id])
+  if (image.loading) {
+    return <div className="grid aspect-[4/3] place-items-center rounded-md border border-ghost-800 bg-ghost-950 text-[12px] text-ghost-500">Loading</div>
+  }
+  if (image.error || !image.data?.dataUrl) {
+    return <div className="grid aspect-[4/3] place-items-center rounded-md border border-ghost-800 bg-ghost-950 text-[12px] text-ghost-500">Preview unavailable</div>
+  }
+  return (
+    <div className="aspect-[4/3] overflow-hidden rounded-md border border-ghost-800 bg-ghost-950">
+      <img src={image.data.dataUrl} alt={material.title} className="h-full w-full object-contain" />
+    </div>
   )
 }
 
@@ -469,7 +647,7 @@ function NewQuestionButton({
   const navigate = useNavigate()
   const [open, setOpen] = React.useState(false)
   const [pasteScreenshot, setPasteScreenshot] = React.useState(true)
-  const [pendingImage, setPendingImage] = React.useState<string | null>(null)
+  const [pendingImages, setPendingImages] = React.useState<string[]>([])
   const [pasteStatus, setPasteStatus] = React.useState('')
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -491,10 +669,16 @@ function NewQuestionButton({
       clean_latex: String(form.get('clean_latex') || '')
     })
     if (pasteScreenshot) {
-      const dataUrl = pendingImage ?? await readClipboardImageDataUrl().catch(() => null)
-      await api.materials.attachClipboardImage(dataUrl ?? undefined, 'question', created.id)
+      if (pendingImages.length) {
+        for (const dataUrl of pendingImages) {
+          await api.materials.attachClipboardImage(dataUrl, 'question', created.id)
+        }
+      } else {
+        const dataUrl = await readClipboardImageDataUrl().catch(() => null)
+        await api.materials.attachClipboardImage(dataUrl ?? undefined, 'question', created.id)
+      }
     }
-    setPendingImage(null)
+    setPendingImages([])
     setPasteStatus('')
     setOpen(false)
     await onChanged()
@@ -508,7 +692,14 @@ function NewQuestionButton({
         New Question <kbd>N</kbd>
       </button>
       {open ? (
-        <div className="fixed inset-0 z-40 bg-black/70 px-4 pt-[7vh]" onMouseDown={() => setOpen(false)}>
+        <div
+          className="fixed inset-0 z-40 bg-black/70 px-4 pt-[7vh]"
+          onMouseDown={() => {
+            setPendingImages([])
+            setPasteStatus('')
+            setOpen(false)
+          }}
+        >
           <form className="mx-auto w-full max-w-3xl rounded-md border border-ghost-800 bg-ghost-950 p-4" onMouseDown={(event) => event.stopPropagation()} onSubmit={submit}>
             <div className="chrome-label mb-4">New Question</div>
             <div className="grid gap-2 md:grid-cols-4">
@@ -538,20 +729,66 @@ function NewQuestionButton({
                 const dataUrl = await clipboardFileToDataUrl(event)
                 if (!dataUrl) return
                 event.preventDefault()
-                setPendingImage(dataUrl)
+                setPendingImages((items) => [...items, dataUrl])
                 setPasteScreenshot(true)
                 setPasteStatus('screenshot staged')
               }}
             >
-              {pendingImage ? <img src={pendingImage} alt="Staged screenshot" className="mx-auto max-h-64 rounded border border-ghost-800 object-contain" /> : 'click here then Ctrl+V to stage the prompt screenshot'}
+              {pendingImages.length ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {pendingImages.map((dataUrl, index) => (
+                    <div key={`${dataUrl.slice(0, 32)}-${index}`} className="rounded-md border border-ghost-800 bg-ghost-900 p-2">
+                      <div className="mb-2 flex items-center justify-between text-[11px] uppercase text-ghost-500">
+                        <span>Screenshot {index + 1}</span>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            className="button px-2 py-1"
+                            disabled={index === 0}
+                            onClick={() => setPendingImages((items) => moveItem(items, index, -1))}
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="button px-2 py-1"
+                            disabled={index === pendingImages.length - 1}
+                            onClick={() => setPendingImages((items) => moveItem(items, index, 1))}
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="button px-2 py-1"
+                            onClick={() => setPendingImages((items) => items.filter((_, itemIndex) => itemIndex !== index))}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <img src={dataUrl} alt={`Staged screenshot ${index + 1}`} className="mx-auto max-h-64 rounded border border-ghost-800 object-contain" />
+                    </div>
+                  ))}
+                </div>
+              ) : 'click here then Ctrl+V to stage prompt screenshots'}
             </div>
             {pasteStatus ? <div className="mt-2 text-[12px] text-ghost-500">{pasteStatus}</div> : null}
             <label className="mt-3 flex items-center gap-2 text-[12px] text-ghost-400">
               <input type="checkbox" checked={pasteScreenshot} onChange={(event) => setPasteScreenshot(event.target.checked)} />
-              paste screenshot from clipboard after create
+              attach staged screenshots, or paste one from clipboard after create
             </label>
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" className="button" onClick={() => setOpen(false)}>Cancel</button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setPendingImages([])
+                  setPasteStatus('')
+                  setOpen(false)
+                }}
+              >
+                Cancel
+              </button>
               <button type="submit" className="button-primary">Create <kbd>Enter</kbd></button>
             </div>
           </form>
@@ -643,6 +880,29 @@ function BulkPaperCreator({
 
 function unique(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort()
+}
+
+function materialOrder(a: VaultMaterial, b: VaultMaterial) {
+  const aOrder = a.sort_order ?? Number.MAX_SAFE_INTEGER
+  const bOrder = b.sort_order ?? Number.MAX_SAFE_INTEGER
+  return (
+    aOrder - bOrder ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+    a.title.localeCompare(b.title)
+  )
+}
+
+function materialTable(material: VaultMaterial): 'resource_attachments' | 'materials' {
+  return material.id.startsWith('ATTACH') ? 'resource_attachments' : 'materials'
+}
+
+function moveItem<T>(items: T[], index: number, direction: -1 | 1) {
+  const nextIndex = index + direction
+  if (nextIndex < 0 || nextIndex >= items.length) return items
+  const next = [...items]
+  const [picked] = next.splice(index, 1)
+  next.splice(nextIndex, 0, picked)
+  return next
 }
 
 function matchesQuery(question: QuestionRow, topicMap: Map<string, VaultTopic>, query: string) {

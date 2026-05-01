@@ -19,6 +19,8 @@ export const WORKSPACE_DIRS = [
   'exports/ai_handoff_bundles',
   'exports/weekly_audits',
   'exports/csv_exports',
+  'imports',
+  'imports/csv',
   'backups',
   'backups/daily',
   'backups/manual',

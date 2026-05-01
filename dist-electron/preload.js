@@ -19,7 +19,8 @@ var IPC_CHANNELS = {
     get: "entities.get",
     create: "entities.create",
     update: "entities.update",
-    archive: "entities.archive"
+    archive: "entities.archive",
+    delete: "entities.delete"
   },
   vault: {
     subjects: "vault.subjects",
@@ -41,7 +42,9 @@ var IPC_CHANNELS = {
     previewCsv: "imports.previewCsv",
     importCsv: "imports.importCsv",
     chooseCsvAndImport: "imports.chooseCsvAndImport",
-    importAiFeedback: "imports.importAiFeedback"
+    importAiFeedback: "imports.importAiFeedback",
+    openStoredCsv: "imports.openStoredCsv",
+    deleteStoredCsv: "imports.deleteStoredCsv"
   },
   sessions: {
     start: "sessions.start",
@@ -71,6 +74,7 @@ var IPC_CHANNELS = {
     snooze: "reattempts.snooze"
   },
   drills: {
+    list: "drills.list",
     queueDue: "drills.queueDue",
     submitResult: "drills.submitResult",
     morningKillTest: "drills.morningKillTest",

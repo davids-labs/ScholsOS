@@ -441,9 +441,7 @@ export default function QuestionPage() {
             <summary className="cursor-pointer list-none text-sm font-semibold text-ghost-100">Drills</summary>
             <div className="mt-4 space-y-2">
               {data.drills.map((drill) => (
-                <div key={drill.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">
-                  {drill.drill_type}
-                </div>
+                <QuestionDrillCard key={drill.id} drill={drill} onChanged={detail.reload} />
               ))}
               {!data.drills.length ? <EmptyLine text="No linked drills." /> : null}
             </div>
@@ -705,42 +703,74 @@ function readNavScope(): NavScope {
 }
 
 function QuestionAsset({ data }: { data: QuestionDetail }) {
-  const imageMaterial = data.materials.find((material) => material.material_type === 'image')
+  const imageMaterials = React.useMemo(
+    () => data.materials.filter((material) => material.material_type === 'image').sort(materialOrder),
+    [data.materials]
+  )
   const pdfMaterial = data.materials.find((material) => material.material_type === 'pdf')
-  const asset = imageMaterial ?? pdfMaterial
-  const [assetUrl, setAssetUrl] = React.useState<string | null>(null)
+  const [imageUrls, setImageUrls] = React.useState<Array<{ id: string; title: string; dataUrl: string }>>([])
+  const [pdfUrl, setPdfUrl] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     let alive = true
-    setAssetUrl(null)
-    if (!asset) return () => { alive = false }
-    api.materials.readDataUrl(asset.id)
+    setImageUrls([])
+    setPdfUrl(null)
+    if (imageMaterials.length) {
+      Promise.all(
+        imageMaterials.map((material) =>
+          api.materials.readDataUrl(material.id)
+            .then((payload) => ({ id: material.id, title: material.title, dataUrl: payload.dataUrl }))
+        )
+      )
+        .then((payload) => {
+          if (alive) setImageUrls(payload)
+        })
+        .catch(() => {
+          if (alive) setImageUrls([])
+        })
+      return () => {
+        alive = false
+      }
+    }
+    if (!pdfMaterial) return () => { alive = false }
+    api.materials.readDataUrl(pdfMaterial.id)
       .then((payload) => {
-        if (alive) setAssetUrl(payload.dataUrl)
+        if (alive) setPdfUrl(payload.dataUrl)
       })
       .catch(() => {
-        if (alive) setAssetUrl(null)
+        if (alive) setPdfUrl(null)
       })
     return () => {
       alive = false
     }
-  }, [asset])
+  }, [imageMaterials, pdfMaterial])
 
-  if (assetUrl && asset?.material_type === 'image') {
+  if (imageUrls.length) {
     return (
-      <img
-        src={assetUrl}
-        alt={asset?.title ?? 'Question screenshot'}
-        className="max-h-[calc(100vh-170px)] w-full object-contain"
-      />
+      <div className="space-y-3">
+        {imageUrls.map((asset, index) => (
+          <figure key={asset.id} className="rounded-md border border-ghost-800 bg-ghost-950 p-2">
+            {imageUrls.length > 1 ? (
+              <figcaption className="mb-2 text-[11px] uppercase text-ghost-500">
+                Screenshot {index + 1} of {imageUrls.length}
+              </figcaption>
+            ) : null}
+            <img
+              src={asset.dataUrl}
+              alt={asset.title || 'Question screenshot'}
+              className="max-h-[calc(100vh-210px)] w-full object-contain"
+            />
+          </figure>
+        ))}
+      </div>
     )
   }
 
-  if (assetUrl && asset?.material_type === 'pdf') {
+  if (pdfUrl) {
     return (
       <iframe
-        title={asset?.title ?? 'Question PDF'}
-        src={assetUrl}
+        title={pdfMaterial?.title ?? 'Question PDF'}
+        src={pdfUrl}
         className="h-[calc(100vh-170px)] w-full rounded-md border border-ghost-800 bg-ghost-950"
       />
     )
@@ -750,6 +780,69 @@ function QuestionAsset({ data }: { data: QuestionDetail }) {
     <div className="w-full text-[18px] leading-8 text-[#ededed]">
       <LatexText fallback="No prompt or artifact yet. Paste a screenshot to start.">{data.question.clean_latex}</LatexText>
     </div>
+  )
+}
+
+function QuestionDrillCard({
+  drill,
+  onChanged
+}: {
+  drill: QuestionDetail['drills'][number]
+  onChanged: () => Promise<unknown>
+}) {
+  const [answerOpen, setAnswerOpen] = React.useState(false)
+  const [saving, setSaving] = React.useState<string | null>(null)
+
+  async function submit(result: 'pass' | 'shaky' | 'fail') {
+    setSaving(result)
+    try {
+      await api.drills.submitResult(drill.id, result)
+      await onChanged()
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  return (
+    <div className="rounded-md border border-ghost-800 bg-ghost-950 p-3 text-sm text-ghost-300">
+      <div className="mb-2 flex items-center justify-between gap-2 text-[11px] uppercase text-ghost-500">
+        <span>{drill.drill_type}</span>
+        <span>{drill.last_result ? `last ${drill.last_result}` : drill.next_due_at ? `due ${String(drill.next_due_at).slice(0, 10)}` : 'due now'}</span>
+      </div>
+      <div className="text-[13px] leading-5 text-ghost-100">
+        <LatexText fallback="No drill prompt.">{drill.prompt_latex}</LatexText>
+      </div>
+      {answerOpen ? (
+        <div className="mt-3 rounded-md border border-ghost-800 bg-ghost-900 p-3 text-[13px] leading-5 text-ghost-300">
+          <LatexText fallback="No answer stored.">{drill.answer_latex ?? ''}</LatexText>
+        </div>
+      ) : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button className="button" onClick={() => setAnswerOpen((value) => !value)}>
+          {answerOpen ? 'Hide answer' : 'Show answer'}
+        </button>
+        {(['pass', 'shaky', 'fail'] as const).map((result) => (
+          <button
+            key={result}
+            className={result === 'pass' ? 'button-primary' : 'button'}
+            disabled={saving !== null}
+            onClick={() => void submit(result)}
+          >
+            {saving === result ? 'saving' : result}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function materialOrder(a: QuestionDetail['materials'][number], b: QuestionDetail['materials'][number]) {
+  const aOrder = a.sort_order ?? Number.MAX_SAFE_INTEGER
+  const bOrder = b.sort_order ?? Number.MAX_SAFE_INTEGER
+  return (
+    aOrder - bOrder ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+    a.title.localeCompare(b.title)
   )
 }
 

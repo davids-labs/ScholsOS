@@ -14,6 +14,7 @@ import {
   QuestionDetail,
   ReattemptItem,
   TopicDetail,
+  VaultDrill,
   VaultPaper,
   VaultQuestion,
   VaultSubject,
@@ -41,7 +42,12 @@ export const api = {
     update: <T = Record<string, unknown>>(table: EntityTable, id: string, patch: Record<string, unknown>) =>
       window.schols.invoke<T>(IPC_CHANNELS.entities.update, { table, id, patch }),
     archive: <T = Record<string, unknown>>(table: EntityTable, id: string) =>
-      window.schols.invoke<T>(IPC_CHANNELS.entities.archive, { table, id })
+      window.schols.invoke<T>(IPC_CHANNELS.entities.archive, { table, id }),
+    delete: <T = { deleted: boolean; fileDeleted?: boolean; filePath?: string }>(
+      table: EntityTable,
+      id: string,
+      options?: { deleteStoredFile?: boolean }
+    ) => window.schols.invoke<T>(IPC_CHANNELS.entities.delete, { table, id, ...options })
   },
   vault: {
     subjects: () => window.schols.invoke<VaultSubject[]>(IPC_CHANNELS.vault.subjects),
@@ -71,15 +77,24 @@ export const api = {
       window.schols.invoke<{ name: string; content: string }>(IPC_CHANNELS.imports.templateContent, { name }),
     previewCsv: (entity: ImportEntity, csvText: string) =>
       window.schols.invoke(IPC_CHANNELS.imports.previewCsv, { entity, csvText }),
-    importCsv: (entity: ImportEntity, csvText: string, conflict: 'skip' | 'update' | 'duplicate' = 'skip') =>
-      window.schols.invoke<ImportReport>(IPC_CHANNELS.imports.importCsv, { entity, csvText, conflict }),
+    importCsv: (
+      entity: ImportEntity,
+      csvText: string,
+      conflict: 'skip' | 'update' | 'duplicate' = 'skip',
+      options?: { sourceName?: string; sourceType?: 'file' | 'paste' | 'seed' }
+    ) =>
+      window.schols.invoke<ImportReport>(IPC_CHANNELS.imports.importCsv, { entity, csvText, conflict, ...options }),
     chooseCsvAndImport: (entity: ImportEntity, conflict: 'skip' | 'update' | 'duplicate' = 'skip') =>
       window.schols.invoke<ImportReport | { canceled: true }>(IPC_CHANNELS.imports.chooseCsvAndImport, {
         entity,
         conflict
       }),
     importAiFeedback: (jsonText: string) =>
-      window.schols.invoke(IPC_CHANNELS.imports.importAiFeedback, { jsonText })
+      window.schols.invoke(IPC_CHANNELS.imports.importAiFeedback, { jsonText }),
+    openStoredCsv: (batchId: string) =>
+      window.schols.invoke<{ ok: boolean; error?: string; filePath?: string }>(IPC_CHANNELS.imports.openStoredCsv, { batchId }),
+    deleteStoredCsv: (batchId: string) =>
+      window.schols.invoke<{ ok: boolean; filePath?: string }>(IPC_CHANNELS.imports.deleteStoredCsv, { batchId })
   },
   sessions: {
     start: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.sessions.start, payload),
@@ -117,6 +132,7 @@ export const api = {
     snooze: (payload: Record<string, unknown>) => window.schols.invoke(IPC_CHANNELS.reattempts.snooze, payload)
   },
   drills: {
+    list: () => window.schols.invoke<VaultDrill[]>(IPC_CHANNELS.drills.list),
     queueDue: (limit?: number) => window.schols.invoke(IPC_CHANNELS.drills.queueDue, { limit }),
     submitResult: (id: string, result: 'pass' | 'fail' | 'shaky', durationSeconds?: number) =>
       window.schols.invoke(IPC_CHANNELS.drills.submitResult, { id, result, durationSeconds }),

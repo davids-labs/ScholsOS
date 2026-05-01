@@ -6,6 +6,12 @@ import { broadcastFocusEvent, registerIpcHandlers } from './ipc'
 const isDev = !app.isPackaged
 
 function createWindow() {
+  const appRoot = app.getAppPath()
+  const preloadPath = isDev
+    ? path.join(__dirname, 'preload.js')
+    : path.join(appRoot, 'dist-electron', 'preload.js')
+  const rendererPath = path.join(appRoot, 'dist', 'renderer', 'index.html')
+
   const win = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -14,7 +20,7 @@ function createWindow() {
     backgroundColor: '#08090c',
     titleBarStyle: 'hiddenInset',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
@@ -27,7 +33,7 @@ function createWindow() {
   if (isDev) {
     win.loadURL(process.env.VITE_DEV_SERVER_URL ?? 'http://127.0.0.1:5173')
   } else {
-    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+    win.loadFile(rendererPath)
   }
 
   return win

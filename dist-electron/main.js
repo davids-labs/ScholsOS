@@ -57,6 +57,8 @@ var WORKSPACE_DIRS = [
   "exports/ai_handoff_bundles",
   "exports/weekly_audits",
   "exports/csv_exports",
+  "imports",
+  "imports/csv",
   "backups",
   "backups/daily",
   "backups/manual",
@@ -4145,6 +4147,7 @@ var entityTables = [
   "rewards",
   "focus_events",
   "sync_events",
+  "import_batches",
   "conflicts"
 ];
 var healthCheckSchema = external_exports.object({ ok: external_exports.boolean(), ts: external_exports.number().optional() });
@@ -4256,7 +4259,7 @@ function normalizeRecord(table, data, existing) {
     id: data.id ?? data[`${singular(table)}_id`] ?? existing?.id ?? id(prefixFor(table)),
     created_at: existing?.created_at ?? data.created_at ?? timestamp,
     updated_at: timestamp,
-    archived_at: data.archived_at ?? existing?.archived_at ?? null
+    archived_at: Object.prototype.hasOwnProperty.call(data, "archived_at") ? data.archived_at : existing?.archived_at ?? null
   };
   normalizeTagFields(record);
   if (table === "subjects") {
@@ -4436,6 +4439,7 @@ function prefixFor(table) {
     rewards: "XP",
     focus_events: "FOCUS",
     sync_events: "SYNC",
+    import_batches: "IMPORT",
     conflicts: "CONF"
   };
   return map[table];
@@ -4640,9 +4644,16 @@ function createDefaultWorkspace() {
   return setWorkspacePath(import_path.default.join(import_os.default.homedir(), WORKSPACE_FOLDER_NAME));
 }
 function listEntities(table, filters = {}) {
+  const includeArchived = Boolean(filters.includeArchived);
+  const onlyArchived = Boolean(filters.onlyArchived);
   const records = state[table] ?? [];
-  return records.filter((record) => !record.archived_at).filter((record) => {
+  return records.filter((record) => {
+    if (onlyArchived) return Boolean(record.archived_at);
+    if (includeArchived) return true;
+    return !record.archived_at;
+  }).filter((record) => {
     for (const [key, value] of Object.entries(filters)) {
+      if (key === "includeArchived" || key === "onlyArchived") continue;
       if (value === void 0 || value === null || value === "") continue;
       if (key === "search") {
         const haystack = JSON.stringify(record).toLowerCase();
@@ -4700,6 +4711,17 @@ function updateEntity(table, entityId, patch) {
 }
 function archiveEntity(table, entityId) {
   return updateEntity(table, entityId, { archived_at: now(), status: "Archived" });
+}
+function deleteEntity(table, entityId) {
+  const index = state[table].findIndex((record) => record.id === entityId);
+  if (index === -1) throw new Error(`Missing ${table} record ${entityId}`);
+  const [deleted] = state[table].splice(index, 1);
+  if (sqlite) {
+    sqlite.prepare(`DELETE FROM ${table} WHERE id = ?`).run(entityId);
+  } else {
+    persistTable(table);
+  }
+  return { deleted: true, record: deleted };
 }
 function appendActivity(entityType, entityId, eventType, payload) {
   const activity = normalizeRecord("activity_events", {
@@ -4812,18 +4834,47 @@ function previewCsv(entity, csvText) {
     totalRows: rows.length
   };
 }
-function importCsv(entity, csvText, conflict = "skip") {
+function importCsv(entity, csvText, conflict = "skip", options = {}) {
   createSnapshot(`pre-import-${entity}`);
   const rows = parseCsv(csvText);
   const table = tableForImport(entity);
+  const batchId = id("IMPORT");
+  const sourceName = options.sourceName ?? `${entity}-${options.sourceType ?? "paste"}-${now().replace(/[:.]/g, "-")}.csv`;
+  const storedCsvPath = storeImportCsv(batchId, entity, sourceName, csvText);
   const report = {
     entity,
+    batchId,
+    sourceName,
+    storedCsvPath,
     imported: 0,
     updated: 0,
     skippedDuplicates: 0,
     needsTriage: 0,
+    importedIds: [],
+    updatedIds: [],
+    skippedDuplicateIds: [],
     errors: []
   };
+  createEntity("import_batches", {
+    id: batchId,
+    title: sourceName,
+    entity,
+    table,
+    source_type: options.sourceType ?? "paste",
+    source_name: sourceName,
+    source_path: options.sourcePath ?? null,
+    stored_csv_path: storedCsvPath,
+    conflict,
+    total_rows: rows.length,
+    imported: 0,
+    updated: 0,
+    skippedDuplicates: 0,
+    needsTriage: 0,
+    imported_ids: [],
+    updated_ids: [],
+    skipped_duplicate_ids: [],
+    errors_json: "[]"
+  }, "import_batches.created");
   const required = requiredColumns(entity);
   rows.forEach((row) => {
     const rowNumber = Number(row.__row);
@@ -4838,16 +4889,40 @@ function importCsv(entity, csvText, conflict = "skip") {
     const duplicate = state[table].find((existing) => naturalKey(table, existing) === naturalKey(table, data));
     if (duplicate && conflict === "skip") {
       report.skippedDuplicates += 1;
+      report.skippedDuplicateIds?.push(duplicate.id);
       return;
     }
     if (duplicate && conflict === "update") {
-      updateEntity(table, duplicate.id, data);
+      updateEntity(table, duplicate.id, {
+        ...data,
+        last_import_batch_id: batchId,
+        last_import_source_name: sourceName
+      });
       report.updated += 1;
+      report.updatedIds?.push(duplicate.id);
       return;
     }
-    const record = createEntity(table, data, `${entity}.imported`);
+    const record = createEntity(table, {
+      ...data,
+      import_batch_id: batchId,
+      import_source_name: sourceName,
+      last_import_batch_id: batchId,
+      last_import_source_name: sourceName
+    }, `${entity}.imported`);
     if (table === "questions" && record.status === "Triage") report.needsTriage += 1;
     report.imported += 1;
+    report.importedIds?.push(record.id);
+  });
+  updateEntity("import_batches", batchId, {
+    imported: report.imported,
+    updated: report.updated,
+    skippedDuplicates: report.skippedDuplicates,
+    needsTriage: report.needsTriage,
+    imported_ids: report.importedIds ?? [],
+    updated_ids: report.updatedIds ?? [],
+    skipped_duplicate_ids: report.skippedDuplicateIds ?? [],
+    errors_json: JSON.stringify(report.errors),
+    status: report.errors.length ? "partial" : "ok"
   });
   createEntity("sync_events", {
     event_type: "import",
@@ -4856,6 +4931,17 @@ function importCsv(entity, csvText, conflict = "skip") {
     title: `Imported ${entity}`
   });
   return report;
+}
+function storeImportCsv(batchId, entity, sourceName, csvText) {
+  const safeName = sanitizeFileName(sourceName.endsWith(".csv") ? sourceName : `${sourceName}.csv`);
+  const storedPath = import_path.default.join("imports", "csv", `${batchId}-${entity}-${safeName}`);
+  const fullPath = import_path.default.join(currentWorkspacePath, storedPath);
+  ensureDir(import_path.default.dirname(fullPath));
+  import_fs.default.writeFileSync(fullPath, csvText, "utf8");
+  return storedPath;
+}
+function sanitizeFileName(value) {
+  return Array.from(value).map((char) => char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char) ? "_" : char).join("").slice(0, 160);
 }
 function createSnapshot(reason = "manual") {
   const stamp = now().replace(/[:.]/g, "-");
@@ -5161,9 +5247,10 @@ function drillsBattleStations() {
     const legacy = legacyDrills.filter(
       (item) => item.topic_id === topic.id || item.parent_question_id && questionIds.has(String(item.parent_question_id))
     );
-    const totals = tally([...items, ...legacy]);
-    const due = tally(items.filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today));
-    const mastered = tally(items.filter((item) => Number(item.streak ?? 0) >= 3));
+    const allTopicDrills = [...items, ...legacy];
+    const totals = tally(allTopicDrills);
+    const due = tally(allTopicDrills.filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today));
+    const mastered = tally(allTopicDrills.filter((item) => Number(item.streak ?? 0) >= 3));
     const totalCount = totals.flash + totals.recall + totals.derivation;
     const masteredCount = mastered.flash + mastered.recall + mastered.derivation;
     const health_score = totalCount ? Math.round(masteredCount / totalCount * 100) : 0;
@@ -5193,25 +5280,24 @@ function drillsKillQueue() {
   const topicById = new Map(topics.map((topic) => [topic.id, topic]));
   const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion);
   const questionById = new Map(questions.map((question) => [question.id, question]));
-  const dueItems = state.drill_items.filter(
-    (item) => !item.archived_at && (!item.next_due_at || String(item.next_due_at).slice(0, 10) <= today)
-  );
+  const dueItems = allDrills().filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today);
   const by_type = { flash: 0, recall: 0, derivation: 0 };
   const by_paper = {};
   const items = dueItems.map((item) => {
     const drill_type = String(item.drill_type ?? "flash");
     const type = drill_type.toLowerCase().includes("deriv") ? "derivation" : drill_type.toLowerCase().includes("recall") ? "recall" : "flash";
     by_type[type] += 1;
-    const topic = item.topic_node_id ? topicById.get(String(item.topic_node_id)) : void 0;
-    const question = item.question_id ? questionById.get(String(item.question_id)) : void 0;
-    const paperNumber = topic?.paper_number ?? question?.paper_number;
+    const topic = item.topic_id ? topicById.get(String(item.topic_id)) : void 0;
+    const question = item.parent_question_id ? questionById.get(String(item.parent_question_id)) : void 0;
+    const paperNumber = topic?.paper_number ?? question?.paper_number ?? item.paper_number;
     if (paperNumber !== void 0) {
       const key = String(paperNumber);
       by_paper[key] = (by_paper[key] ?? 0) + 1;
     }
     return {
       id: String(item.id),
-      prompt: String(item.prompt ?? ""),
+      prompt: String(item.prompt_latex ?? ""),
+      answer: item.answer_latex ? String(item.answer_latex) : void 0,
       drill_type,
       topic_name: topic?.topic_name ?? void 0,
       paper_number: paperNumber,
@@ -5465,12 +5551,14 @@ function examSimScore(simId, marks) {
   return { ok: true, totalAwarded, totalAvailable, verdict };
 }
 function submitDrillResult(drillItemId, result, durationSeconds) {
-  const item = getEntity("drill_items", drillItemId);
+  const table = getEntity("drill_items", drillItemId) ? "drill_items" : "drills";
+  const item = getEntity(table, drillItemId);
   if (!item) throw new Error("Missing drill item");
   const interval = result === "pass" ? Math.min(30, Math.max(1, Number(item.interval_days ?? 1) * 2)) : result === "shaky" ? 1 : 0;
   const streak = result === "pass" ? Number(item.streak ?? 0) + 1 : 0;
-  const updated = updateEntity("drill_items", drillItemId, {
+  const updated = updateEntity(table, drillItemId, {
     last_result: result,
+    last_attempted_at: now(),
     total_attempts: Number(item.total_attempts ?? 0) + 1,
     streak,
     interval_days: interval || 1,
@@ -5478,9 +5566,12 @@ function submitDrillResult(drillItemId, result, durationSeconds) {
   });
   const drillResult = createEntity("drill_results", {
     drill_item_id: drillItemId,
+    drill_id: drillItemId,
+    question_id: item.question_id ?? item.parent_question_id ?? null,
+    topic_id: item.topic_node_id ?? item.topic_id ?? null,
     result,
     duration_seconds: durationSeconds ?? null,
-    title: `${result} - ${item.prompt}`
+    title: `${result} - ${item.prompt ?? item.prompt_latex ?? drillItemId}`
   });
   return { item: updated, result: drillResult };
 }
@@ -5667,6 +5758,10 @@ function toDrill(record) {
     difficulty: record.difficulty !== void 0 ? Number(record.difficulty) : void 0,
     tags: asList(record.tags),
     source: record.source ?? record.source_type ?? void 0,
+    next_due_at: record.next_due_at ?? void 0,
+    last_result: record.last_result ?? void 0,
+    total_attempts: record.total_attempts !== void 0 ? Number(record.total_attempts) : void 0,
+    streak: record.streak !== void 0 ? Number(record.streak) : void 0,
     created_at: record.created_at ?? now(),
     updated_at: record.updated_at ?? now()
   };
@@ -5709,6 +5804,7 @@ function toMaterial(record) {
     subject_id: record.subject_id ?? void 0,
     topic_id: record.topic_id ?? void 0,
     question_id: record.question_id ?? (record.linked_entity_type === "question" ? record.linked_entity_id : void 0),
+    sort_order: record.sort_order !== void 0 && record.sort_order !== null ? Number(record.sort_order) : void 0,
     tags: asList(record.tags),
     notes: record.notes ?? void 0,
     created_at: record.created_at ?? now(),
@@ -5755,6 +5851,11 @@ function allDrills() {
     if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy);
   }
   return drills;
+}
+function listDrills() {
+  return allDrills().sort(
+    (a, b) => String(a.paper_number ?? 99).localeCompare(String(b.paper_number ?? 99), void 0, { numeric: true }) || String(a.topic_id ?? "").localeCompare(String(b.topic_id ?? "")) || String(a.drill_type ?? "").localeCompare(String(b.drill_type ?? "")) || String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))
+  );
 }
 function allMaterials() {
   const materials = [...state.materials.filter((item) => !item.archived_at).map(toMaterial)];
@@ -5820,8 +5921,9 @@ function listPaperTree(filters = {}) {
   }));
   const questionRows = filteredQuestions.map((question) => {
     const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id);
-    const questionMaterials = materials.filter((material) => material.question_id === question.id);
-    const image = questionMaterials.find((material) => material.material_type === "image");
+    const questionMaterials = materials.filter((material) => material.question_id === question.id).sort(materialSort);
+    const images = questionMaterials.filter((material) => material.material_type === "image");
+    const image = images[0];
     return {
       ...question,
       attempt_count: questionAttempts.length,
@@ -5829,7 +5931,12 @@ function listPaperTree(filters = {}) {
       last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result,
       material_count: questionMaterials.length,
       image_material_id: image?.id,
-      image_material_title: image?.title
+      image_material_title: image?.title,
+      image_materials: images.map((material) => ({
+        id: material.id,
+        title: material.title,
+        sort_order: material.sort_order
+      }))
     };
   }).sort(questionSort);
   return { papers, subjects, sources, collections, questions: questionRows };
@@ -5944,7 +6051,9 @@ function listSimilarQuestions(questionId) {
 function listQuestionDrills(questionId) {
   const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId);
   if (!question) return [];
-  return allDrills().filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag))).slice(0, 30);
+  return allDrills().filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag))).sort(
+    (a, b) => Number(a.parent_question_id !== questionId) - Number(b.parent_question_id !== questionId) || String(a.drill_type ?? "").localeCompare(String(b.drill_type ?? "")) || String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))
+  ).slice(0, 30);
 }
 function createAttemptSimple(payload) {
   const question = state.questions.find((item) => item.id === payload.question_id);
@@ -6032,7 +6141,12 @@ function listMaterialsForContext(payload) {
     if (linkedType === "topic" && material.topic_id === linkedId) return true;
     if (linkedType === "paper" && String(material.paper_number) === String(linkedId)) return true;
     return state.material_links.some((link) => link.material_id === material.id && link.linked_type === linkedType && link.linked_id === linkedId);
-  });
+  }).sort(materialSort);
+}
+function materialSort(a, b) {
+  const aOrder = a.sort_order ?? Number.MAX_SAFE_INTEGER;
+  const bOrder = b.sort_order ?? Number.MAX_SAFE_INTEGER;
+  return aOrder - bOrder || String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.title.localeCompare(b.title);
 }
 function listPlanBlocks(filters = {}) {
   const start = filters.start_at ? String(filters.start_at) : "";
@@ -6512,7 +6626,8 @@ var IPC_CHANNELS = {
     get: "entities.get",
     create: "entities.create",
     update: "entities.update",
-    archive: "entities.archive"
+    archive: "entities.archive",
+    delete: "entities.delete"
   },
   vault: {
     subjects: "vault.subjects",
@@ -6534,7 +6649,9 @@ var IPC_CHANNELS = {
     previewCsv: "imports.previewCsv",
     importCsv: "imports.importCsv",
     chooseCsvAndImport: "imports.chooseCsvAndImport",
-    importAiFeedback: "imports.importAiFeedback"
+    importAiFeedback: "imports.importAiFeedback",
+    openStoredCsv: "imports.openStoredCsv",
+    deleteStoredCsv: "imports.deleteStoredCsv"
   },
   sessions: {
     start: "sessions.start",
@@ -6564,6 +6681,7 @@ var IPC_CHANNELS = {
     snooze: "reattempts.snooze"
   },
   drills: {
+    list: "drills.list",
     queueDue: "drills.queueDue",
     submitResult: "drills.submitResult",
     morningKillTest: "drills.morningKillTest",
@@ -6665,6 +6783,14 @@ function registerIpcHandlers(ipcMain2) {
     IPC_CHANNELS.entities.archive,
     async (_evt, payload) => archiveEntity(payload.table, payload.id)
   );
+  ipcMain2.handle(
+    IPC_CHANNELS.entities.delete,
+    async (_evt, payload) => {
+      const fileResult = payload.deleteStoredFile ? deleteStoredFileForEntity(payload.id) : {};
+      const deleteResult = deleteEntity(payload.table, payload.id);
+      return { ...deleteResult, ...fileResult };
+    }
+  );
   ipcMain2.handle(IPC_CHANNELS.vault.subjects, async () => listSubjects());
   ipcMain2.handle(IPC_CHANNELS.vault.papers, async () => listVaultPapers());
   ipcMain2.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload) => listPaperTree(payload ?? {}));
@@ -6710,7 +6836,10 @@ function registerIpcHandlers(ipcMain2) {
   );
   ipcMain2.handle(
     IPC_CHANNELS.imports.importCsv,
-    async (_evt, payload) => importCsv(payload.entity, payload.csvText, payload.conflict)
+    async (_evt, payload) => importCsv(payload.entity, payload.csvText, payload.conflict, {
+      sourceName: payload.sourceName,
+      sourceType: payload.sourceType ?? "paste"
+    })
   );
   ipcMain2.handle(
     IPC_CHANNELS.imports.chooseCsvAndImport,
@@ -6721,14 +6850,37 @@ function registerIpcHandlers(ipcMain2) {
         properties: ["openFile"]
       });
       if (result.canceled || !result.filePaths[0]) return { canceled: true };
-      const csvText = import_fs2.default.readFileSync(result.filePaths[0], "utf8");
-      return importCsv(payload.entity, csvText, payload.conflict);
+      const filePath = result.filePaths[0];
+      const csvText = import_fs2.default.readFileSync(filePath, "utf8");
+      return importCsv(payload.entity, csvText, payload.conflict, {
+        sourceName: import_path2.default.basename(filePath),
+        sourcePath: filePath,
+        sourceType: "file"
+      });
     }
   );
   ipcMain2.handle(
     IPC_CHANNELS.imports.importAiFeedback,
     async (_evt, payload) => importAiFeedback(payload.jsonText)
   );
+  ipcMain2.handle(IPC_CHANNELS.imports.openStoredCsv, async (_evt, payload) => {
+    const { fullPath } = resolveStoredImportCsv(payload.batchId);
+    const result = await import_electron.shell.openPath(fullPath);
+    return { ok: result === "", error: result || void 0, filePath: fullPath };
+  });
+  ipcMain2.handle(IPC_CHANNELS.imports.deleteStoredCsv, async (_evt, payload) => {
+    const { batch, fullPath } = resolveStoredImportCsv(payload.batchId);
+    if (import_fs2.default.existsSync(fullPath)) {
+      if (!import_fs2.default.statSync(fullPath).isFile()) throw new Error("Refusing to delete a non-file import path");
+      import_fs2.default.rmSync(fullPath, { force: true });
+    }
+    updateEntity("import_batches", batch.id, {
+      stored_csv_deleted_at: (/* @__PURE__ */ new Date()).toISOString(),
+      deleted_csv_path: batch.stored_csv_path,
+      stored_csv_path: null
+    });
+    return { ok: true, filePath: fullPath };
+  });
   ipcMain2.handle(IPC_CHANNELS.sessions.start, async (_evt, payload) => startSession(payload));
   ipcMain2.handle(IPC_CHANNELS.sessions.pause, async (_evt, payload) => pauseSession(payload.id));
   ipcMain2.handle(IPC_CHANNELS.sessions.resume, async (_evt, payload) => resumeSession(payload.id));
@@ -6798,6 +6950,7 @@ function registerIpcHandlers(ipcMain2) {
   ipcMain2.handle(IPC_CHANNELS.plan.deleteBlock, async (_evt, payload) => deletePlanBlock(payload.id));
   ipcMain2.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload) => reopenError(payload.id));
   ipcMain2.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload) => queueDueDrills(payload?.limit));
+  ipcMain2.handle(IPC_CHANNELS.drills.list, async () => listDrills());
   ipcMain2.handle(
     IPC_CHANNELS.drills.submitResult,
     async (_evt, payload) => submitDrillResult(payload.id, payload.result, payload.durationSeconds)
@@ -6820,7 +6973,12 @@ function registerIpcHandlers(ipcMain2) {
     });
     if (result.canceled) return [];
     const workspace = getWorkspace();
-    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType ?? payload.linked_type, payload.linkedId ?? payload.linked_id));
+    const linkedType = payload.linkedType ?? payload.linked_type;
+    const linkedId = payload.linkedId ?? payload.linked_id;
+    const baseSortOrder = nextLinkedMaterialSortOrder(linkedType, linkedId);
+    return result.filePaths.map(
+      (filePath, index) => importMaterialFile(filePath, workspace.path, linkedType, linkedId, baseSortOrder === void 0 ? void 0 : baseSortOrder + index)
+    );
   });
   ipcMain2.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
@@ -6849,6 +7007,7 @@ function registerIpcHandlers(ipcMain2) {
         size_bytes: buffer.length,
         linked_entity_type: payload.linkedType,
         linked_entity_id: payload.linkedId,
+        sort_order: nextLinkedMaterialSortOrder(payload.linkedType, payload.linkedId),
         title: "Clipboard screenshot"
       });
     }
@@ -6954,6 +7113,36 @@ function resolveStoredFile(id2) {
   }
   return { attachment, fullPath };
 }
+function deleteStoredFileForEntity(id2) {
+  const { attachment, fullPath } = resolveStoredFile(id2);
+  const workspaceRoot = import_path2.default.resolve(getWorkspace().path);
+  const resolved = import_path2.default.resolve(fullPath);
+  if (!resolved.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error("Refusing to delete a file outside the workspace");
+  }
+  const storedPath = String(attachment.stored_path ?? attachment.file_path ?? "");
+  const sharedReference = [...listMaterialsForContext({}), ...listEntities("resource_attachments", { includeArchived: true })].some((record) => {
+    if (record.id === id2 || record.archived_at) return false;
+    return String(record.stored_path ?? record.file_path ?? "") === storedPath;
+  });
+  if (sharedReference) return { fileDeleted: false, filePath: resolved, fileKeptReason: "shared-reference" };
+  if (!import_fs2.default.existsSync(resolved)) return { fileDeleted: false, filePath: resolved };
+  if (!import_fs2.default.statSync(resolved).isFile()) throw new Error("Refusing to delete a non-file path");
+  import_fs2.default.rmSync(resolved, { force: true });
+  return { fileDeleted: true, filePath: resolved };
+}
+function resolveStoredImportCsv(batchId) {
+  const batch = getEntity("import_batches", batchId);
+  if (!batch) throw new Error(`Missing import batch ${batchId}`);
+  const storedPath = String(batch.stored_csv_path ?? "");
+  if (!storedPath) throw new Error("This import batch has no stored CSV copy");
+  const workspaceRoot = import_path2.default.resolve(getWorkspace().path);
+  const fullPath = import_path2.default.resolve(workspaceRoot, storedPath);
+  if (!fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error("Import CSV path escaped workspace");
+  }
+  return { batch, fullPath };
+}
 function attachAttemptScreenshot(payload) {
   let buffer;
   if (payload.dataUrl) {
@@ -6990,7 +7179,12 @@ function attachAttemptScreenshot(payload) {
     title: "Attempt screenshot"
   });
 }
-function importMaterialFile(filePath, workspacePath, linkedType, linkedId) {
+function nextLinkedMaterialSortOrder(linkedType, linkedId) {
+  if (!linkedType || !linkedId) return void 0;
+  const materials = listMaterialsForContext({ linked_type: linkedType, linked_id: linkedId });
+  return materials.length;
+}
+function importMaterialFile(filePath, workspacePath, linkedType, linkedId, sortOrder) {
   const buffer = import_fs2.default.readFileSync(filePath);
   const hash = import_crypto2.default.createHash("sha256").update(buffer).digest("hex");
   const ext = import_path2.default.extname(filePath).toLowerCase();
@@ -7008,6 +7202,7 @@ function importMaterialFile(filePath, workspacePath, linkedType, linkedId) {
     size_bytes: buffer.length,
     linked_entity_type: linkedType ?? null,
     linked_entity_id: linkedId ?? null,
+    sort_order: sortOrder,
     title: import_path2.default.basename(filePath)
   });
 }
@@ -7028,6 +7223,9 @@ function broadcastFocusEvent(win, eventType) {
 // src/main/main.ts
 var isDev = !import_electron2.app.isPackaged;
 function createWindow() {
+  const appRoot = import_electron2.app.getAppPath();
+  const preloadPath = isDev ? import_path3.default.join(__dirname, "preload.js") : import_path3.default.join(appRoot, "dist-electron", "preload.js");
+  const rendererPath = import_path3.default.join(appRoot, "dist", "renderer", "index.html");
   const win = new import_electron2.BrowserWindow({
     width: 1440,
     height: 920,
@@ -7036,7 +7234,7 @@ function createWindow() {
     backgroundColor: "#08090c",
     titleBarStyle: "hiddenInset",
     webPreferences: {
-      preload: import_path3.default.join(__dirname, "preload.js"),
+      preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false
@@ -7047,7 +7245,7 @@ function createWindow() {
   if (isDev) {
     win.loadURL(process.env.VITE_DEV_SERVER_URL ?? "http://127.0.0.1:5173");
   } else {
-    win.loadFile(import_path3.default.join(__dirname, "..", "dist", "index.html"));
+    win.loadFile(rendererPath);
   }
   return win;
 }
