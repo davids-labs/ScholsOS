@@ -116,6 +116,7 @@ export interface Question {
   topic_id?: string
   question_type?: string
   clean_latex: string
+  notes?: string
   marks?: number
   difficulty?: number
   tags: string[]
@@ -136,6 +137,10 @@ export interface Drill {
   difficulty?: number
   tags: string[]
   source?: string
+  next_due_at?: string
+  last_result?: string
+  total_attempts?: number
+  streak?: number
   created_at: string
   updated_at: string
 }
@@ -183,6 +188,7 @@ export interface Material {
   subject_id?: string
   topic_id?: string
   question_id?: string
+  sort_order?: number
   tags: string[]
   notes?: string
   created_at: string

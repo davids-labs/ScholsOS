@@ -16,11 +16,19 @@ export async function readClipboardImageDataUrl() {
 }
 
 export function clipboardFileToDataUrl(event: React.ClipboardEvent) {
-  const files = Array.from(event.clipboardData.files)
+  return clipboardDataToDataUrl(event.clipboardData)
+}
+
+export function clipboardEventToDataUrl(event: ClipboardEvent) {
+  return event.clipboardData ? clipboardDataToDataUrl(event.clipboardData) : Promise.resolve(null)
+}
+
+function clipboardDataToDataUrl(clipboardData: DataTransfer) {
+  const files = Array.from(clipboardData.files)
   const image = files.find((file) => file.type.startsWith('image/'))
   if (image) return blobToDataUrl(image)
 
-  const items = Array.from(event.clipboardData.items)
+  const items = Array.from(clipboardData.items)
   const imageItem = items.find((item) => item.type.startsWith('image/'))
   const file = imageItem?.getAsFile()
   return file ? blobToDataUrl(file) : Promise.resolve(null)

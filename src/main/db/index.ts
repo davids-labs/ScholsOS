@@ -25,6 +25,11 @@ import {
 type AnyRecord = Record<string, any>
 type DataState = Record<EntityTable, AnyRecord[]>
 type StoreMode = 'sqlite' | 'json-fallback'
+type ImportCsvOptions = {
+  sourceName?: string | null
+  sourcePath?: string | null
+  sourceType?: 'file' | 'paste' | 'seed'
+}
 
 type LocalConfig = {
   workspacePath?: string
@@ -155,7 +160,9 @@ function normalizeRecord(table: EntityTable, data: AnyRecord, existing?: AnyReco
     id: data.id ?? data[`${singular(table)}_id`] ?? existing?.id ?? id(prefixFor(table)),
     created_at: existing?.created_at ?? data.created_at ?? timestamp,
     updated_at: timestamp,
-    archived_at: data.archived_at ?? existing?.archived_at ?? null
+    archived_at: Object.prototype.hasOwnProperty.call(data, 'archived_at')
+      ? data.archived_at
+      : existing?.archived_at ?? null
   }
   normalizeTagFields(record)
 
@@ -368,6 +375,7 @@ function prefixFor(table: EntityTable) {
     rewards: 'XP',
     focus_events: 'FOCUS',
     sync_events: 'SYNC',
+    import_batches: 'IMPORT',
     conflicts: 'CONF'
   }
   return map[table]
@@ -606,11 +614,18 @@ export function createDefaultWorkspace() {
 }
 
 export function listEntities(table: EntityTable, filters: AnyRecord = {}) {
+  const includeArchived = Boolean(filters.includeArchived)
+  const onlyArchived = Boolean(filters.onlyArchived)
   const records = state[table] ?? []
   return records
-    .filter((record) => !record.archived_at)
+    .filter((record) => {
+      if (onlyArchived) return Boolean(record.archived_at)
+      if (includeArchived) return true
+      return !record.archived_at
+    })
     .filter((record) => {
       for (const [key, value] of Object.entries(filters)) {
+        if (key === 'includeArchived' || key === 'onlyArchived') continue
         if (value === undefined || value === null || value === '') continue
         if (key === 'search') {
           const haystack = JSON.stringify(record).toLowerCase()
@@ -680,6 +695,18 @@ export function updateEntity(table: EntityTable, entityId: string, patch: AnyRec
 
 export function archiveEntity(table: EntityTable, entityId: string) {
   return updateEntity(table, entityId, { archived_at: now(), status: 'Archived' })
+}
+
+export function deleteEntity(table: EntityTable, entityId: string) {
+  const index = state[table].findIndex((record) => record.id === entityId)
+  if (index === -1) throw new Error(`Missing ${table} record ${entityId}`)
+  const [deleted] = state[table].splice(index, 1)
+  if (sqlite) {
+    sqlite.prepare(`DELETE FROM ${table} WHERE id = ?`).run(entityId)
+  } else {
+    persistTable(table)
+  }
+  return { deleted: true, record: deleted }
 }
 
 export function appendActivity(entityType: string, entityId: string, eventType: string, payload: unknown) {
@@ -799,18 +826,53 @@ export function previewCsv(entity: ImportEntity, csvText: string) {
   }
 }
 
-export function importCsv(entity: ImportEntity, csvText: string, conflict: 'skip' | 'update' | 'duplicate' = 'skip') {
+export function importCsv(
+  entity: ImportEntity,
+  csvText: string,
+  conflict: 'skip' | 'update' | 'duplicate' = 'skip',
+  options: ImportCsvOptions = {}
+) {
   createSnapshot(`pre-import-${entity}`)
   const rows = parseCsv(csvText)
   const table = tableForImport(entity)
+  const batchId = id('IMPORT')
+  const sourceName = options.sourceName ?? `${entity}-${options.sourceType ?? 'paste'}-${now().replace(/[:.]/g, '-')}.csv`
+  const storedCsvPath = storeImportCsv(batchId, entity, sourceName, csvText)
   const report: ImportReport = {
     entity,
+    batchId,
+    sourceName,
+    storedCsvPath,
     imported: 0,
     updated: 0,
     skippedDuplicates: 0,
     needsTriage: 0,
+    importedIds: [],
+    updatedIds: [],
+    skippedDuplicateIds: [],
     errors: []
   }
+
+  createEntity('import_batches', {
+    id: batchId,
+    title: sourceName,
+    entity,
+    table,
+    source_type: options.sourceType ?? 'paste',
+    source_name: sourceName,
+    source_path: options.sourcePath ?? null,
+    stored_csv_path: storedCsvPath,
+    conflict,
+    total_rows: rows.length,
+    imported: 0,
+    updated: 0,
+    skippedDuplicates: 0,
+    needsTriage: 0,
+    imported_ids: [],
+    updated_ids: [],
+    skipped_duplicate_ids: [],
+    errors_json: '[]'
+  }, 'import_batches.created')
 
   const required = requiredColumns(entity)
   rows.forEach((row) => {
@@ -826,16 +888,41 @@ export function importCsv(entity: ImportEntity, csvText: string, conflict: 'skip
     const duplicate = state[table].find((existing) => naturalKey(table, existing) === naturalKey(table, data))
     if (duplicate && conflict === 'skip') {
       report.skippedDuplicates += 1
+      report.skippedDuplicateIds?.push(duplicate.id)
       return
     }
     if (duplicate && conflict === 'update') {
-      updateEntity(table, duplicate.id, data)
+      updateEntity(table, duplicate.id, {
+        ...data,
+        last_import_batch_id: batchId,
+        last_import_source_name: sourceName
+      })
       report.updated += 1
+      report.updatedIds?.push(duplicate.id)
       return
     }
-    const record = createEntity(table, data, `${entity}.imported`)
+    const record = createEntity(table, {
+      ...data,
+      import_batch_id: batchId,
+      import_source_name: sourceName,
+      last_import_batch_id: batchId,
+      last_import_source_name: sourceName
+    }, `${entity}.imported`)
     if (table === 'questions' && record.status === 'Triage') report.needsTriage += 1
     report.imported += 1
+    report.importedIds?.push(record.id)
+  })
+
+  updateEntity('import_batches', batchId, {
+    imported: report.imported,
+    updated: report.updated,
+    skippedDuplicates: report.skippedDuplicates,
+    needsTriage: report.needsTriage,
+    imported_ids: report.importedIds ?? [],
+    updated_ids: report.updatedIds ?? [],
+    skipped_duplicate_ids: report.skippedDuplicateIds ?? [],
+    errors_json: JSON.stringify(report.errors),
+    status: report.errors.length ? 'partial' : 'ok'
   })
 
   createEntity('sync_events', {
@@ -846,6 +933,22 @@ export function importCsv(entity: ImportEntity, csvText: string, conflict: 'skip
   })
 
   return report
+}
+
+function storeImportCsv(batchId: string, entity: ImportEntity, sourceName: string, csvText: string) {
+  const safeName = sanitizeFileName(sourceName.endsWith('.csv') ? sourceName : `${sourceName}.csv`)
+  const storedPath = path.join('imports', 'csv', `${batchId}-${entity}-${safeName}`)
+  const fullPath = path.join(currentWorkspacePath, storedPath)
+  ensureDir(path.dirname(fullPath))
+  fs.writeFileSync(fullPath, csvText, 'utf8')
+  return storedPath
+}
+
+function sanitizeFileName(value: string) {
+  return Array.from(value)
+    .map((char) => (char.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(char) ? '_' : char))
+    .join('')
+    .slice(0, 160)
 }
 
 export function createSnapshot(reason = 'manual') {
@@ -1203,9 +1306,10 @@ export function drillsBattleStations() {
         (item) => item.topic_id === topic.id || (item.parent_question_id && questionIds.has(String(item.parent_question_id)))
       )
 
-      const totals = tally([...items, ...legacy])
-      const due = tally(items.filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today))
-      const mastered = tally(items.filter((item) => Number(item.streak ?? 0) >= 3))
+      const allTopicDrills = [...items, ...legacy]
+      const totals = tally(allTopicDrills)
+      const due = tally(allTopicDrills.filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today))
+      const mastered = tally(allTopicDrills.filter((item) => Number(item.streak ?? 0) >= 3))
       const totalCount = totals.flash + totals.recall + totals.derivation
       const masteredCount = mastered.flash + mastered.recall + mastered.derivation
       const health_score = totalCount ? Math.round((masteredCount / totalCount) * 100) : 0
@@ -1237,9 +1341,7 @@ export function drillsKillQueue() {
   const topicById = new Map(topics.map((topic) => [topic.id, topic]))
   const questions = state.questions.filter((item) => !item.archived_at).map(toQuestion)
   const questionById = new Map(questions.map((question) => [question.id, question]))
-  const dueItems = state.drill_items.filter(
-    (item) => !item.archived_at && (!item.next_due_at || String(item.next_due_at).slice(0, 10) <= today)
-  )
+  const dueItems = allDrills().filter((item) => !item.next_due_at || String(item.next_due_at).slice(0, 10) <= today)
 
   const by_type = { flash: 0, recall: 0, derivation: 0 }
   const by_paper: Record<string, number> = {}
@@ -1252,9 +1354,9 @@ export function drillsKillQueue() {
         : 'flash'
     by_type[type] += 1
 
-    const topic = item.topic_node_id ? topicById.get(String(item.topic_node_id)) : undefined
-    const question = item.question_id ? questionById.get(String(item.question_id)) : undefined
-    const paperNumber = topic?.paper_number ?? question?.paper_number
+    const topic = item.topic_id ? topicById.get(String(item.topic_id)) : undefined
+    const question = item.parent_question_id ? questionById.get(String(item.parent_question_id)) : undefined
+    const paperNumber = topic?.paper_number ?? question?.paper_number ?? item.paper_number
     if (paperNumber !== undefined) {
       const key = String(paperNumber)
       by_paper[key] = (by_paper[key] ?? 0) + 1
@@ -1262,7 +1364,8 @@ export function drillsKillQueue() {
 
     return {
       id: String(item.id),
-      prompt: String(item.prompt ?? ''),
+      prompt: String(item.prompt_latex ?? ''),
+      answer: item.answer_latex ? String(item.answer_latex) : undefined,
       drill_type,
       topic_name: topic?.topic_name ?? undefined,
       paper_number: paperNumber,
@@ -1296,7 +1399,6 @@ export function vaultQuestionMatrix(paper_number?: number) {
     for (let yi = 0; yi < years.length; yi++) {
       const year = years[yi]
       const slot = slots[si]
-      const [qn, sub] = slot.match(/^[^\d]*/) ? [slot, ''] : [slot.replace(/[^0-9a-zA-Z]/g, ''), '']
       const q = questions.find((qq) => Number(qq.year) === Number(year) && `${qq.question_number}${qq.subquestion ?? ''}` === slot)
       if (q) {
         const attempts = state.attempts.filter((a) => a.question_id === q.id)
@@ -1537,12 +1639,14 @@ export function examSimScore(simId: string, marks: Array<{ question_row_id: stri
 }
 
 export function submitDrillResult(drillItemId: string, result: 'pass' | 'fail' | 'shaky', durationSeconds?: number) {
-  const item = getEntity('drill_items', drillItemId)
+  const table = getEntity('drill_items', drillItemId) ? 'drill_items' : 'drills'
+  const item = getEntity(table, drillItemId)
   if (!item) throw new Error('Missing drill item')
   const interval = result === 'pass' ? Math.min(30, Math.max(1, Number(item.interval_days ?? 1) * 2)) : result === 'shaky' ? 1 : 0
   const streak = result === 'pass' ? Number(item.streak ?? 0) + 1 : 0
-  const updated = updateEntity('drill_items', drillItemId, {
+  const updated = updateEntity(table, drillItemId, {
     last_result: result,
+    last_attempted_at: now(),
     total_attempts: Number(item.total_attempts ?? 0) + 1,
     streak,
     interval_days: interval || 1,
@@ -1550,9 +1654,12 @@ export function submitDrillResult(drillItemId: string, result: 'pass' | 'fail' |
   })
   const drillResult = createEntity('drill_results', {
     drill_item_id: drillItemId,
+    drill_id: drillItemId,
+    question_id: item.question_id ?? item.parent_question_id ?? null,
+    topic_id: item.topic_node_id ?? item.topic_id ?? null,
     result,
     duration_seconds: durationSeconds ?? null,
-    title: `${result} - ${item.prompt}`
+    title: `${result} - ${item.prompt ?? item.prompt_latex ?? drillItemId}`
   })
   return { item: updated, result: drillResult }
 }
@@ -1783,7 +1890,7 @@ function toQuestion(record: AnyRecord) {
     paper_id: String(record.paper_id ?? ''),
     paper_number: Number(record.paper_number ?? 0),
     subject_id: String(record.subject_id ?? guessSubjectId(record.paper_number)),
-    year: record.year ? Number(record.year) : undefined,
+    year: record.year ? Number(record.year) : inferYear(record.paper_id, record.source_ref, record.source_document_id, record.title),
     source_type: String(record.source_type ?? 'exam'),
     collection_name: record.collection_name ?? undefined,
     question_number: String(record.question_number ?? ''),
@@ -1791,6 +1898,7 @@ function toQuestion(record: AnyRecord) {
     topic_id: record.topic_id ?? record.primary_topic_id ?? undefined,
     question_type: record.question_type ?? record.asset_type ?? undefined,
     clean_latex: String(record.clean_latex ?? record.clean_text ?? record.raw_text ?? record.prompt_text ?? ''),
+    notes: record.notes ?? undefined,
     marks: record.marks !== undefined ? Number(record.marks) : record.marks_available !== undefined ? Number(record.marks_available) : undefined,
     difficulty: record.difficulty !== undefined ? Number(record.difficulty) : undefined,
     tags: asList(record.tags).length ? asList(record.tags) : [...asList(record.topic_tags), ...asList(record.technique_tags)],
@@ -1798,6 +1906,14 @@ function toQuestion(record: AnyRecord) {
     created_at: record.created_at ?? now(),
     updated_at: record.updated_at ?? now()
   }
+}
+
+function inferYear(...values: unknown[]) {
+  for (const value of values) {
+    const match = String(value ?? '').match(/\b(19|20)\d{2}\b/)
+    if (match) return Number(match[0])
+  }
+  return undefined
 }
 
 function toDrill(record: AnyRecord) {
@@ -1813,6 +1929,10 @@ function toDrill(record: AnyRecord) {
     difficulty: record.difficulty !== undefined ? Number(record.difficulty) : undefined,
     tags: asList(record.tags),
     source: record.source ?? record.source_type ?? undefined,
+    next_due_at: record.next_due_at ?? undefined,
+    last_result: record.last_result ?? undefined,
+    total_attempts: record.total_attempts !== undefined ? Number(record.total_attempts) : undefined,
+    streak: record.streak !== undefined ? Number(record.streak) : undefined,
     created_at: record.created_at ?? now(),
     updated_at: record.updated_at ?? now()
   }
@@ -1868,6 +1988,7 @@ function toMaterial(record: AnyRecord) {
     subject_id: record.subject_id ?? undefined,
     topic_id: record.topic_id ?? undefined,
     question_id: record.question_id ?? (record.linked_entity_type === 'question' ? record.linked_entity_id : undefined),
+    sort_order: record.sort_order !== undefined && record.sort_order !== null ? Number(record.sort_order) : undefined,
     tags: asList(record.tags),
     notes: record.notes ?? undefined,
     created_at: record.created_at ?? now(),
@@ -1917,6 +2038,15 @@ function allDrills() {
     if (!drills.some((drill) => drill.id === legacy.id)) drills.push(legacy)
   }
   return drills
+}
+
+export function listDrills() {
+  return allDrills().sort((a, b) =>
+    String(a.paper_number ?? 99).localeCompare(String(b.paper_number ?? 99), undefined, { numeric: true }) ||
+    String(a.topic_id ?? '').localeCompare(String(b.topic_id ?? '')) ||
+    String(a.drill_type ?? '').localeCompare(String(b.drill_type ?? '')) ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+  )
 }
 
 function allMaterials() {
@@ -1989,8 +2119,9 @@ export function listPaperTree(filters: AnyRecord = {}) {
   const questionRows = filteredQuestions
     .map((question) => {
       const questionAttempts = attempts.filter((attempt) => attempt.question_id === question.id)
-      const questionMaterials = materials.filter((material) => material.question_id === question.id)
-      const image = questionMaterials.find((material) => material.material_type === 'image')
+      const questionMaterials = materials.filter((material) => material.question_id === question.id).sort(materialSort)
+      const images = questionMaterials.filter((material) => material.material_type === 'image')
+      const image = images[0]
       return {
         ...question,
         attempt_count: questionAttempts.length,
@@ -1998,7 +2129,12 @@ export function listPaperTree(filters: AnyRecord = {}) {
         last_result: questionAttempts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]?.result,
         material_count: questionMaterials.length,
         image_material_id: image?.id,
-        image_material_title: image?.title
+        image_material_title: image?.title,
+        image_materials: images.map((material) => ({
+          id: material.id,
+          title: material.title,
+          sort_order: material.sort_order
+        }))
       }
     })
     .sort(questionSort)
@@ -2026,12 +2162,61 @@ function neglectedDays(questions: ReturnType<typeof toQuestion>[], attempts: Ret
   return Math.max(0, Math.floor((Date.now() - latest) / 86_400_000))
 }
 
+const questionCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
 function questionSort(a: ReturnType<typeof toQuestion>, b: ReturnType<typeof toQuestion>) {
   return (
-    Number(a.question_number) - Number(b.question_number) ||
-    String(a.question_number).localeCompare(String(b.question_number)) ||
-    String(a.subquestion ?? '').localeCompare(String(b.subquestion ?? ''))
+    compareQuestionNumber(a.question_number, b.question_number) ||
+    compareQuestionPart(a.subquestion, b.subquestion) ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+    String(a.id).localeCompare(String(b.id))
   )
+}
+
+function compareQuestionNumber(a: string, b: string) {
+  const aNumber = firstNumber(a)
+  const bNumber = firstNumber(b)
+  if (aNumber !== null && bNumber !== null && aNumber !== bNumber) return aNumber - bNumber
+  if (aNumber !== null && bNumber === null) return -1
+  if (aNumber === null && bNumber !== null) return 1
+  return questionCollator.compare(normalizeQuestionToken(a), normalizeQuestionToken(b))
+}
+
+function compareQuestionPart(a?: string | null, b?: string | null) {
+  const left = normalizeQuestionToken(a ?? '')
+  const right = normalizeQuestionToken(b ?? '')
+  if (!left && right) return -1
+  if (left && !right) return 1
+  return questionCollator.compare(left, right)
+}
+
+function firstNumber(value: string) {
+  const match = String(value ?? '').match(/\d+(?:\.\d+)?/)
+  return match ? Number(match[0]) : null
+}
+
+function normalizeQuestionToken(value: string) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/^q/u, '')
+    .replace(/^[\s()[\]._-]+|[\s()[\]._-]+$/gu, '')
+}
+
+function questionRunKey(question: ReturnType<typeof toQuestion>) {
+  const collection = question.year
+    ? `year:${question.year}`
+    : question.collection_name
+      ? `collection:${question.collection_name}`
+      : question.paper_id
+        ? `paper:${question.paper_id}`
+        : 'unsorted'
+  return [
+    Number(question.paper_number || 0),
+    question.subject_id || guessSubjectId(question.paper_number),
+    question.source_type || 'exam',
+    collection
+  ].join('|')
 }
 
 export function listVaultTopics(filters: AnyRecord = {}) {
@@ -2073,10 +2258,11 @@ export function getTopicDetail(topicId: string) {
 export function getQuestionDetail(questionId: string) {
   const question = state.questions.filter((item) => !item.archived_at).map(toQuestion).find((item) => item.id === questionId)
   if (!question) throw new Error(`Missing question ${questionId}`)
+  const currentRunKey = questionRunKey(question)
   const paperQuestions = state.questions
     .filter((item) => !item.archived_at)
     .map(toQuestion)
-    .filter((item) => item.paper_id === question.paper_id || (item.paper_number === question.paper_number && item.subject_id === question.subject_id && (item.year === question.year || item.collection_name === question.collection_name)))
+    .filter((item) => questionRunKey(item) === currentRunKey)
     .sort(questionSort)
   const index = paperQuestions.findIndex((item) => item.id === question.id)
   return {
@@ -2107,6 +2293,11 @@ export function listQuestionDrills(questionId: string) {
   if (!question) return []
   return allDrills()
     .filter((drill) => drill.parent_question_id === questionId || drill.topic_id === question.topic_id || drill.tags.some((tag) => question.tags.includes(tag)))
+    .sort((a, b) =>
+      Number(a.parent_question_id !== questionId) - Number(b.parent_question_id !== questionId) ||
+      String(a.drill_type ?? '').localeCompare(String(b.drill_type ?? '')) ||
+      String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+    )
     .slice(0, 30)
 }
 
@@ -2208,13 +2399,25 @@ export function snoozeReattempt(payload: AnyRecord) {
 export function listMaterialsForContext(payload: AnyRecord) {
   const linkedType = payload.linked_type ?? payload.linkedType
   const linkedId = payload.linked_id ?? payload.linkedId
-  return allMaterials().filter((material) => {
-    if (!linkedType || !linkedId) return true
-    if (linkedType === 'question' && material.question_id === linkedId) return true
-    if (linkedType === 'topic' && material.topic_id === linkedId) return true
-    if (linkedType === 'paper' && String(material.paper_number) === String(linkedId)) return true
-    return state.material_links.some((link) => link.material_id === material.id && link.linked_type === linkedType && link.linked_id === linkedId)
-  })
+  return allMaterials()
+    .filter((material) => {
+      if (!linkedType || !linkedId) return true
+      if (linkedType === 'question' && material.question_id === linkedId) return true
+      if (linkedType === 'topic' && material.topic_id === linkedId) return true
+      if (linkedType === 'paper' && String(material.paper_number) === String(linkedId)) return true
+      return state.material_links.some((link) => link.material_id === material.id && link.linked_type === linkedType && link.linked_id === linkedId)
+    })
+    .sort(materialSort)
+}
+
+function materialSort(a: ReturnType<typeof toMaterial>, b: ReturnType<typeof toMaterial>) {
+  const aOrder = a.sort_order ?? Number.MAX_SAFE_INTEGER
+  const bOrder = b.sort_order ?? Number.MAX_SAFE_INTEGER
+  return (
+    aOrder - bOrder ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) ||
+    a.title.localeCompare(b.title)
+  )
 }
 
 export function listPlanBlocks(filters: AnyRecord = {}) {

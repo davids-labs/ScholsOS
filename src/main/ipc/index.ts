@@ -15,6 +15,7 @@ import {
   createAttemptSimple,
   createDefaultWorkspace,
   createEntity,
+  deleteEntity,
   createErrorTallySimple,
   createPlanBlock,
   createSnapshot,
@@ -32,6 +33,7 @@ import {
   importAiFeedback,
   importCsv,
   importFull,
+  listDrills,
   listErrorTallies,
   listEntities,
   listMaterialsForContext,
@@ -113,13 +115,21 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(IPC_CHANNELS.entities.archive, async (_evt, payload: { table: EntityTable; id: string }) =>
     archiveEntity(payload.table, payload.id)
   )
+  ipcMain.handle(
+    IPC_CHANNELS.entities.delete,
+    async (_evt, payload: { table: EntityTable; id: string; deleteStoredFile?: boolean }) => {
+      const fileResult = payload.deleteStoredFile ? deleteStoredFileForEntity(payload.id) : {}
+      const deleteResult = deleteEntity(payload.table, payload.id)
+      return { ...deleteResult, ...fileResult }
+    }
+  )
 
   ipcMain.handle(IPC_CHANNELS.vault.subjects, async () => listSubjects())
   ipcMain.handle(IPC_CHANNELS.vault.papers, async () => listVaultPapers())
   ipcMain.handle(IPC_CHANNELS.vault.paperTree, async (_evt, payload: RequestPayload) => listPaperTree(payload ?? {}))
   ipcMain.handle(IPC_CHANNELS.vault.questionMatrix, async (_evt, payload: { paper_number?: number }) => vaultQuestionMatrix(payload?.paper_number))
   ipcMain.handle(IPC_CHANNELS.vault.nextQuestion, async () => vaultNextQuestion())
-  ipcMain.handle(IPC_CHANNELS.vault.topicClusters, async (_evt) => vaultTopicClusters())
+  ipcMain.handle(IPC_CHANNELS.vault.topicClusters, async () => vaultTopicClusters())
   ipcMain.handle(IPC_CHANNELS.vault.topics, async (_evt, payload: RequestPayload) => listVaultTopics(payload ?? {}))
   ipcMain.handle(IPC_CHANNELS.vault.topicDetail, async (_evt, payload: { topicId: string }) =>
     getTopicDetail(payload.topicId)
@@ -153,8 +163,20 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
   ipcMain.handle(
     IPC_CHANNELS.imports.importCsv,
-    async (_evt, payload: { entity: ImportEntity; csvText: string; conflict?: 'skip' | 'update' | 'duplicate' }) =>
-      importCsv(payload.entity, payload.csvText, payload.conflict)
+    async (
+      _evt,
+      payload: {
+        entity: ImportEntity
+        csvText: string
+        conflict?: 'skip' | 'update' | 'duplicate'
+        sourceName?: string
+        sourceType?: 'file' | 'paste' | 'seed'
+      }
+    ) =>
+      importCsv(payload.entity, payload.csvText, payload.conflict, {
+        sourceName: payload.sourceName,
+        sourceType: payload.sourceType ?? 'paste'
+      })
   )
   ipcMain.handle(
     IPC_CHANNELS.imports.chooseCsvAndImport,
@@ -165,13 +187,36 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         properties: ['openFile']
       })
       if (result.canceled || !result.filePaths[0]) return { canceled: true }
-      const csvText = fs.readFileSync(result.filePaths[0], 'utf8')
-      return importCsv(payload.entity, csvText, payload.conflict)
+      const filePath = result.filePaths[0]
+      const csvText = fs.readFileSync(filePath, 'utf8')
+      return importCsv(payload.entity, csvText, payload.conflict, {
+        sourceName: path.basename(filePath),
+        sourcePath: filePath,
+        sourceType: 'file'
+      })
     }
   )
   ipcMain.handle(IPC_CHANNELS.imports.importAiFeedback, async (_evt, payload: { jsonText: string }) =>
     importAiFeedback(payload.jsonText)
   )
+  ipcMain.handle(IPC_CHANNELS.imports.openStoredCsv, async (_evt, payload: { batchId: string }) => {
+    const { fullPath } = resolveStoredImportCsv(payload.batchId)
+    const result = await shell.openPath(fullPath)
+    return { ok: result === '', error: result || undefined, filePath: fullPath }
+  })
+  ipcMain.handle(IPC_CHANNELS.imports.deleteStoredCsv, async (_evt, payload: { batchId: string }) => {
+    const { batch, fullPath } = resolveStoredImportCsv(payload.batchId)
+    if (fs.existsSync(fullPath)) {
+      if (!fs.statSync(fullPath).isFile()) throw new Error('Refusing to delete a non-file import path')
+      fs.rmSync(fullPath, { force: true })
+    }
+    updateEntity('import_batches', batch.id, {
+      stored_csv_deleted_at: new Date().toISOString(),
+      deleted_csv_path: batch.stored_csv_path,
+      stored_csv_path: null
+    })
+    return { ok: true, filePath: fullPath }
+  })
 
   ipcMain.handle(IPC_CHANNELS.sessions.start, async (_evt, payload: RequestPayload) => startSession(payload))
   ipcMain.handle(IPC_CHANNELS.sessions.pause, async (_evt, payload: { id: string }) => pauseSession(payload.id))
@@ -238,6 +283,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   ipcMain.handle(IPC_CHANNELS.errors.reopen, async (_evt, payload: { id: string }) => reopenError(payload.id))
 
   ipcMain.handle(IPC_CHANNELS.drills.queueDue, async (_evt, payload: { limit?: number }) => queueDueDrills(payload?.limit))
+  ipcMain.handle(IPC_CHANNELS.drills.list, async () => listDrills())
   ipcMain.handle(
     IPC_CHANNELS.drills.submitResult,
     async (_evt, payload: { id: string; result: 'pass' | 'fail' | 'shaky'; durationSeconds?: number }) =>
@@ -261,7 +307,12 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
     })
     if (result.canceled) return []
     const workspace = getWorkspace()
-    return result.filePaths.map((filePath) => importMaterialFile(filePath, workspace.path, payload.linkedType ?? payload.linked_type, payload.linkedId ?? payload.linked_id))
+    const linkedType = payload.linkedType ?? payload.linked_type
+    const linkedId = payload.linkedId ?? payload.linked_id
+    const baseSortOrder = nextLinkedMaterialSortOrder(linkedType, linkedId)
+    return result.filePaths.map((filePath, index) =>
+      importMaterialFile(filePath, workspace.path, linkedType, linkedId, baseSortOrder === undefined ? undefined : baseSortOrder + index)
+    )
   })
   ipcMain.handle(
     IPC_CHANNELS.materials.attachClipboardImage,
@@ -290,6 +341,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
         size_bytes: buffer.length,
         linked_entity_type: payload.linkedType,
         linked_entity_id: payload.linkedId,
+        sort_order: nextLinkedMaterialSortOrder(payload.linkedType, payload.linkedId),
         title: 'Clipboard screenshot'
       })
     }
@@ -324,7 +376,7 @@ export function registerIpcHandlers(ipcMain: IpcMain) {
   )
   ipcMain.handle(IPC_CHANNELS.examSim.complete, async (_evt, payload: RequestPayload) => examSimComplete(payload.simId ?? payload.sim_id ?? payload.id, payload.patch ?? payload))
   ipcMain.handle(IPC_CHANNELS.examSim.score, async (_evt, payload: RequestPayload) => examSimScore(payload.simId ?? payload.sim_id ?? payload.id, payload.marks ?? payload))
-  ipcMain.handle(IPC_CHANNELS.examSim.generateRepairPack, async (_evt, payload: RequestPayload) => {
+  ipcMain.handle(IPC_CHANNELS.examSim.generateRepairPack, async () => {
     // For now, reuse existing createErrorTallySimple and drill creation heuristics
     // Minimal response: acknowledge and return stub
     return { ok: true, created: 0 }
@@ -400,6 +452,39 @@ function resolveStoredFile(id: string) {
   return { attachment, fullPath }
 }
 
+function deleteStoredFileForEntity(id: string) {
+  const { attachment, fullPath } = resolveStoredFile(id)
+  const workspaceRoot = path.resolve(getWorkspace().path)
+  const resolved = path.resolve(fullPath)
+  if (!resolved.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error('Refusing to delete a file outside the workspace')
+  }
+  const storedPath = String(attachment.stored_path ?? attachment.file_path ?? '')
+  const sharedReference = [...listMaterialsForContext({}), ...listEntities('resource_attachments', { includeArchived: true })]
+    .some((record: RequestPayload) => {
+      if (record.id === id || record.archived_at) return false
+      return String(record.stored_path ?? record.file_path ?? '') === storedPath
+    })
+  if (sharedReference) return { fileDeleted: false, filePath: resolved, fileKeptReason: 'shared-reference' }
+  if (!fs.existsSync(resolved)) return { fileDeleted: false, filePath: resolved }
+  if (!fs.statSync(resolved).isFile()) throw new Error('Refusing to delete a non-file path')
+  fs.rmSync(resolved, { force: true })
+  return { fileDeleted: true, filePath: resolved }
+}
+
+function resolveStoredImportCsv(batchId: string) {
+  const batch = getEntity('import_batches', batchId)
+  if (!batch) throw new Error(`Missing import batch ${batchId}`)
+  const storedPath = String(batch.stored_csv_path ?? '')
+  if (!storedPath) throw new Error('This import batch has no stored CSV copy')
+  const workspaceRoot = path.resolve(getWorkspace().path)
+  const fullPath = path.resolve(workspaceRoot, storedPath)
+  if (!fullPath.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
+    throw new Error('Import CSV path escaped workspace')
+  }
+  return { batch, fullPath }
+}
+
 function attachAttemptScreenshot(payload: RequestPayload) {
   let buffer: Buffer
   if (payload.dataUrl) {
@@ -437,7 +522,13 @@ function attachAttemptScreenshot(payload: RequestPayload) {
   })
 }
 
-function importMaterialFile(filePath: string, workspacePath: string, linkedType?: string, linkedId?: string) {
+function nextLinkedMaterialSortOrder(linkedType?: string | null, linkedId?: string | null) {
+  if (!linkedType || !linkedId) return undefined
+  const materials = listMaterialsForContext({ linked_type: linkedType, linked_id: linkedId })
+  return materials.length
+}
+
+function importMaterialFile(filePath: string, workspacePath: string, linkedType?: string, linkedId?: string, sortOrder?: number) {
   const buffer = fs.readFileSync(filePath)
   const hash = crypto.createHash('sha256').update(buffer).digest('hex')
   const ext = path.extname(filePath).toLowerCase()
@@ -455,6 +546,7 @@ function importMaterialFile(filePath: string, workspacePath: string, linkedType?
     size_bytes: buffer.length,
     linked_entity_type: linkedType ?? null,
     linked_entity_id: linkedId ?? null,
+    sort_order: sortOrder,
     title: path.basename(filePath)
   })
 }

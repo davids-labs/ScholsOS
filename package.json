@@ -14,8 +14,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/main/**/*.{ts,tsx}\" \"src/preload/**/*.{ts,tsx}\" \"src/renderer/**/*.{ts,tsx}\" \"src/shared/constants.ts\" \"src/shared/ipc.ts\" \"src/shared/types/index.ts\" --report-unused-disable-directives --max-warnings=0",
     "format": "prettier --write .",
-    "dist": "electron-builder --dir",
-    "electron:build": "electron-builder"
+    "dist": "node scripts/package.cjs --dir",
+    "electron:build": "node scripts/package.cjs"
   },
   "dependencies": {
     "dayjs": "^1.11.13",
@@ -61,7 +61,8 @@
       "package.json"
     ],
     "directories": {
-      "buildResources": "assets"
+      "buildResources": "assets",
+      "output": "release"
     },
     "win": {
       "signAndEditExecutable": false

@@ -69,6 +69,7 @@ export type EntityTable =
   | 'rewards'
   | 'focus_events'
   | 'sync_events'
+  | 'import_batches'
   | 'conflicts'
 
 export type Priority = 'P0' | 'P1' | 'P2' | 'P3' | 'P4'
@@ -124,6 +125,7 @@ export const entityTables: EntityTable[] = [
   'rewards',
   'focus_events',
   'sync_events',
+  'import_batches',
   'conflicts'
 ]
 
@@ -359,10 +361,16 @@ export type ImportEntity =
 
 export type ImportReport = {
   entity: ImportEntity
+  batchId?: string
+  sourceName?: string | null
+  storedCsvPath?: string | null
   imported: number
   updated: number
   skippedDuplicates: number
   needsTriage: number
+  importedIds?: string[]
+  updatedIds?: string[]
+  skippedDuplicateIds?: string[]
   errors: Array<{ row: number; reason: string }>
 }
 

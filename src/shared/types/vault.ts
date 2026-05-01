@@ -37,6 +37,7 @@ export type PaperTree = {
     material_count?: number
     image_material_id?: string
     image_material_title?: string
+    image_materials?: Array<{ id: string; title: string; sort_order?: number }>
   }>
 }
 
@@ -93,6 +94,7 @@ export type DrillTopicStation = {
 export type DrillKillQueueItem = {
   id: string
   prompt: string
+  answer?: string
   drill_type: string
   topic_name?: string
   paper_number?: number

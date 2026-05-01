@@ -112,6 +112,10 @@ kbd,
     @apply w-[64px] items-center;
   }
 
+  .action-panel-dense section {
+    @apply pb-3;
+  }
+
   .page {
     @apply mx-auto w-full max-w-[1440px] px-8 py-6;
   }

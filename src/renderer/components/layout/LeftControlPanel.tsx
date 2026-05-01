@@ -84,19 +84,27 @@ export function LeftControlPanel({
         </button>
       </div>
       <nav className="flex min-h-0 flex-1 flex-col overflow-auto px-2 py-3">
-        <div className="space-y-6">
-          {navGroups.map((group) => (
-            <details key={group.label} open className="group">
-              {!collapsed ? (
-                <summary className="chrome-label mb-2 cursor-pointer list-none px-2">{group.label}</summary>
-              ) : null}
-              <div className="space-y-1">
+        <div className={collapsed ? 'space-y-2' : 'space-y-6'}>
+          {collapsed ? (
+            navGroups.map((group) => (
+              <div key={group.label} className="space-y-1 border-b border-ghost-900 pb-2 last:border-b-0">
                 {group.items.map((item) => (
                   <NavRow key={item.path} item={item} collapsed={collapsed} />
                 ))}
               </div>
-            </details>
-          ))}
+            ))
+          ) : (
+            navGroups.map((group) => (
+              <details key={group.label} open className="group">
+                <summary className="chrome-label mb-2 cursor-pointer list-none px-2">{group.label}</summary>
+                <div className="space-y-1">
+                  {group.items.map((item) => (
+                    <NavRow key={item.path} item={item} collapsed={collapsed} />
+                  ))}
+                </div>
+              </details>
+            ))
+          )}
         </div>
         <div className="mt-auto space-y-3">
           {!collapsed ? <FloorStatus rows={floor} /> : null}

@@ -3,13 +3,17 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LeftControlPanel } from './LeftControlPanel'
 import { RightActionPanel } from './RightActionPanel'
 import { api } from '../../api'
+import { readWorkTraySettings, WORK_TRAY_SETTINGS_EVENT } from '../../workTraySettings'
 
 export function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
+  const [traySettings, setTraySettings] = React.useState(() => readWorkTraySettings())
   const [leftCollapsed, setLeftCollapsed] = React.useState(() => readBool('schols.leftCollapsed', false))
-  const [rightCollapsed, setRightCollapsed] = React.useState(() => readBool('schols.rightCollapsed', false))
-  const hideRightPanel = location.pathname === '/onboarding' || /^\/questions\/[^/]+/.test(location.pathname)
+  const [rightCollapsed, setRightCollapsed] = React.useState(() => readBool('schols.rightCollapsed', traySettings.defaultCollapsed))
+  const hideRightPanel =
+    location.pathname === '/onboarding' ||
+    (!traySettings.showOnQuestionPages && /^\/questions(?:\/[^/]+)?/.test(location.pathname))
 
   React.useEffect(() => {
     window.localStorage.setItem('schols.leftCollapsed', String(leftCollapsed))
@@ -18,6 +22,16 @@ export function AppShell() {
   React.useEffect(() => {
     window.localStorage.setItem('schols.rightCollapsed', String(rightCollapsed))
   }, [rightCollapsed])
+
+  React.useEffect(() => {
+    const reload = () => setTraySettings(readWorkTraySettings())
+    window.addEventListener(WORK_TRAY_SETTINGS_EVENT, reload)
+    window.addEventListener('storage', reload)
+    return () => {
+      window.removeEventListener(WORK_TRAY_SETTINGS_EVENT, reload)
+      window.removeEventListener('storage', reload)
+    }
+  }, [])
 
   React.useEffect(() => {
     const routes: Record<string, string> = {
